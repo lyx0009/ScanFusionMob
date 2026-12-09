@@ -1,0 +1,1205 @@
+import React, { useState } from 'react';
+import {
+  StyleSheet,
+  Text,
+  View,
+  ScrollView,
+  TouchableOpacity,
+  StatusBar,
+  Modal,
+} from 'react-native';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+
+const SCHOOL_YEAR_OPTIONS = ['2027–2028', '2026–2027', '2025–2026'];
+const SEMESTER_OPTIONS = ['1st Semester', '2nd Semester', 'Summer'];
+
+export default function SettingsSuperadmin() {
+  const [schoolYear, setSchoolYear] = useState('2026–2027');
+  const [semester, setSemester] = useState('1st Semester');
+
+  // Edit School Year 3-step flow: null | 'edit' | 'confirm' | 'success'
+  const [syFlowStep, setSyFlowStep] = useState(null);
+  const [tempSchoolYear, setTempSchoolYear] = useState('2027–2028');
+  const [tempSemester, setTempSemester] = useState('1st Semester');
+  const [syDropdownOpen, setSyDropdownOpen] = useState(false);
+
+  // Edit Semester 3-step flow: null | 'edit' | 'confirm' | 'success'
+  const [semFlowStep, setSemFlowStep] = useState(null);
+  const [draftSemesterOnly, setDraftSemesterOnly] = useState('1st Semester');
+
+  const [summary] = useState({
+    departments: 6,
+    programChairs: 8,
+    activeInstructors: 42,
+    activeStudents: '1,284',
+    subjects: 86,
+  });
+
+  const studentsBySchoolYear = [
+    { year: '2026–2027', total: '1,284', active: '1,284', inactive: '0' },
+    { year: '2025–2026', total: '18', active: '0', inactive: '18' },
+  ];
+
+  const handleOpenEditSchoolYear = () => {
+    const nextYear =
+      SCHOOL_YEAR_OPTIONS.find((sy) => sy !== schoolYear) || schoolYear;
+    setTempSchoolYear(nextYear);
+    setTempSemester(semester);
+    setSyDropdownOpen(false);
+    setSemFlowStep(null);
+    setSyFlowStep('edit');
+  };
+
+  const handleConfirmSchoolYearChange = () => {
+    setSchoolYear(tempSchoolYear);
+    setSemester(tempSemester);
+    setSyFlowStep('success');
+  };
+
+  const handleDoneSchoolYearFlow = () => {
+    setSyFlowStep(null);
+    setSyDropdownOpen(false);
+  };
+
+  const handleOpenEditSemester = () => {
+    setDraftSemesterOnly(semester);
+    setSyFlowStep(null);
+    setSyDropdownOpen(false);
+    setSemFlowStep('edit');
+  };
+
+  const handleConfirmSemesterChange = () => {
+    setSemester(draftSemesterOnly);
+    setSemFlowStep('success');
+  };
+
+  const handleDoneSemesterFlow = () => {
+    setSemFlowStep(null);
+  };
+
+  // --- UPDATE SCHOOL YEAR SCREEN + CONFIRM MODAL ---
+  if (syFlowStep === 'edit' || syFlowStep === 'confirm') {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+
+        <View style={styles.subHeader}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            activeOpacity={0.75}
+            onPress={() => {
+              setSyDropdownOpen(false);
+              setSyFlowStep(null);
+            }}
+          >
+            <Ionicons name="chevron-back" size={20} color="#0F172A" />
+          </TouchableOpacity>
+          <View>
+            <Text style={styles.subBrandName}>ScanFusion</Text>
+            <Text style={styles.subBrandWorkspace}>SUPERADMIN WORKSPACE</Text>
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.editScrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.eyebrow}>ACADEMIC DEFAULTS</Text>
+          <Text style={styles.title}>Update school year</Text>
+          <Text style={styles.subtitle}>
+            These defaults apply across all departments.
+          </Text>
+
+          <View style={styles.editCard}>
+            <Text style={styles.fieldLabel}>Default School Year</Text>
+            <TouchableOpacity
+              style={styles.selectBox}
+              activeOpacity={0.8}
+              onPress={() => setSyDropdownOpen((prev) => !prev)}
+            >
+              <Text style={styles.selectValue}>{tempSchoolYear}</Text>
+              <Ionicons name="chevron-down" size={18} color="#1D5CE5" />
+            </TouchableOpacity>
+
+            {syDropdownOpen && (
+              <View style={styles.dropdownList}>
+                {SCHOOL_YEAR_OPTIONS.map((syOpt) => {
+                  const isSelected = tempSchoolYear === syOpt;
+                  return (
+                    <TouchableOpacity
+                      key={syOpt}
+                      style={[
+                        styles.dropdownItem,
+                        isSelected && styles.dropdownItemActive,
+                      ]}
+                      activeOpacity={0.75}
+                      onPress={() => {
+                        setTempSchoolYear(syOpt);
+                        setSyDropdownOpen(false);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.dropdownItemText,
+                          isSelected && styles.dropdownItemTextActive,
+                        ]}
+                      >
+                        {syOpt}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
+
+            <Text style={[styles.fieldLabel, { marginTop: 18 }]}>
+              Default Semester
+            </Text>
+            <View style={styles.radioGroup}>
+              {SEMESTER_OPTIONS.map((semOpt) => {
+                const isSelected = tempSemester === semOpt;
+                return (
+                  <TouchableOpacity
+                    key={semOpt}
+                    style={[
+                      styles.radioPill,
+                      isSelected && styles.radioPillSelected,
+                    ]}
+                    activeOpacity={0.8}
+                    onPress={() => setTempSemester(semOpt)}
+                  >
+                    <View
+                      style={[
+                        styles.radioOuter,
+                        isSelected && styles.radioOuterSelected,
+                      ]}
+                    >
+                      {isSelected && <View style={styles.radioInner} />}
+                    </View>
+                    <Text
+                      style={[
+                        styles.radioLabel,
+                        isSelected && styles.radioLabelSelected,
+                      ]}
+                    >
+                      {semOpt}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+
+          <View style={styles.amberNoticeCard}>
+            <Text style={styles.amberNoticeTitle}>
+              Previous-year students become inactive
+            </Text>
+            <Text style={styles.amberNoticeBody}>
+              Changing from {schoolYear} to {tempSchoolYear} automatically marks
+              students from previous school years inactive.
+            </Text>
+          </View>
+        </ScrollView>
+
+        <View style={styles.stickyFooter}>
+          <TouchableOpacity
+            style={styles.stickyPrimaryBtn}
+            activeOpacity={0.85}
+            onPress={() => {
+              setSyDropdownOpen(false);
+              setSyFlowStep('confirm');
+            }}
+          >
+            <Text style={styles.primaryBtnText}>Confirm school-year change</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Confirm Action Modal */}
+        <Modal
+          visible={syFlowStep === 'confirm'}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setSyFlowStep('edit')}
+        >
+          <View style={styles.confirmBackdrop}>
+            <View style={styles.confirmCard}>
+              <Text style={styles.confirmEyebrow}>CONFIRM ACTION</Text>
+              <Text style={styles.confirmTitle}>
+                Change school year to {tempSchoolYear}?
+              </Text>
+              <Text style={styles.confirmSubtitle}>
+                The default school year will change for every department.
+              </Text>
+
+              <View style={styles.amberModalBox}>
+                <Text style={styles.amberNoticeTitle}>
+                  Previous-year students become inactive
+                </Text>
+                <Text style={styles.amberNoticeBody}>
+                  This automatically marks students from earlier school years as
+                  inactive.
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                style={styles.confirmPrimaryBtn}
+                activeOpacity={0.85}
+                onPress={handleConfirmSchoolYearChange}
+              >
+                <Text style={styles.primaryBtnText}>Change school year</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.confirmCancelBtn}
+                activeOpacity={0.8}
+                onPress={() => setSyFlowStep('edit')}
+              >
+                <Text style={styles.confirmCancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+      </SafeAreaView>
+    );
+  }
+
+  // --- ACADEMIC DEFAULTS UPDATED SUCCESS SCREEN (SCHOOL YEAR) ---
+  if (syFlowStep === 'success') {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+
+        <View style={styles.subHeader}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            activeOpacity={0.75}
+            onPress={handleDoneSchoolYearFlow}
+          >
+            <Ionicons name="chevron-back" size={20} color="#0F172A" />
+          </TouchableOpacity>
+          <View>
+            <Text style={styles.subBrandName}>ScanFusion</Text>
+            <Text style={styles.subBrandWorkspace}>SUPERADMIN WORKSPACE</Text>
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.eyebrow}>SUCCESS FEEDBACK</Text>
+          <Text style={styles.successTitle}>Academic defaults updated</Text>
+
+          <View style={[styles.card, { marginTop: 18 }]}>
+            <View style={styles.checkIconBox}>
+              <Ionicons
+                name="checkmark-circle-outline"
+                size={24}
+                color="#15803D"
+              />
+            </View>
+            <Text style={styles.successCardTitle}>Academic defaults updated</Text>
+            <Text style={styles.successCardDesc}>
+              The new academic defaults have been saved.
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            activeOpacity={0.85}
+            onPress={handleDoneSchoolYearFlow}
+          >
+            <Text style={styles.primaryBtnText}>Done</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // --- UPDATE SEMESTER SCREEN + CONFIRM MODAL ---
+  if (semFlowStep === 'edit' || semFlowStep === 'confirm') {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+
+        <View style={styles.subHeader}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            activeOpacity={0.75}
+            onPress={() => setSemFlowStep(null)}
+          >
+            <Ionicons name="chevron-back" size={20} color="#0F172A" />
+          </TouchableOpacity>
+          <View>
+            <Text style={styles.subBrandName}>ScanFusion</Text>
+            <Text style={styles.subBrandWorkspace}>SUPERADMIN WORKSPACE</Text>
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.editScrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.eyebrow}>ACADEMIC DEFAULTS</Text>
+          <Text style={styles.title}>Update semester</Text>
+          <Text style={styles.subtitle}>
+            These defaults apply across all departments.
+          </Text>
+
+          <View style={styles.editCard}>
+            <Text style={styles.fieldLabel}>Default School Year</Text>
+            <View style={styles.readonlyBox}>
+              <Text style={styles.readonlyValue}>{schoolYear}</Text>
+            </View>
+
+            <Text style={[styles.fieldLabel, { marginTop: 18 }]}>
+              Default Semester
+            </Text>
+            <View style={styles.radioGroup}>
+              {SEMESTER_OPTIONS.map((semOpt) => {
+                const isSelected = draftSemesterOnly === semOpt;
+                return (
+                  <TouchableOpacity
+                    key={semOpt}
+                    style={[
+                      styles.radioPill,
+                      isSelected && styles.radioPillSelected,
+                    ]}
+                    activeOpacity={0.8}
+                    onPress={() => setDraftSemesterOnly(semOpt)}
+                  >
+                    <View
+                      style={[
+                        styles.radioOuter,
+                        isSelected && styles.radioOuterSelected,
+                      ]}
+                    >
+                      {isSelected && <View style={styles.radioInner} />}
+                    </View>
+                    <Text
+                      style={[
+                        styles.radioLabel,
+                        isSelected && styles.radioLabelSelected,
+                      ]}
+                    >
+                      {semOpt}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        </ScrollView>
+
+        <View style={styles.stickyFooter}>
+          <TouchableOpacity
+            style={styles.stickyPrimaryBtn}
+            activeOpacity={0.85}
+            onPress={() => setSemFlowStep('confirm')}
+          >
+            <Text style={styles.primaryBtnText}>Confirm semester change</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Confirm Semester Modal */}
+        <Modal
+          visible={semFlowStep === 'confirm'}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setSemFlowStep('edit')}
+        >
+          <View style={styles.confirmBackdrop}>
+            <View style={styles.confirmCard}>
+              <Text style={styles.confirmEyebrow}>CONFIRM ACTION</Text>
+              <Text style={styles.confirmTitle}>
+                Change semester to {draftSemesterOnly}?
+              </Text>
+              <Text style={styles.confirmSubtitle}>
+                The default semester will change for every department.
+              </Text>
+
+              <TouchableOpacity
+                style={styles.confirmPrimaryBtn}
+                activeOpacity={0.85}
+                onPress={handleConfirmSemesterChange}
+              >
+                <Text style={styles.primaryBtnText}>Change semester</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.confirmCancelBtn}
+                activeOpacity={0.8}
+                onPress={() => setSemFlowStep('edit')}
+              >
+                <Text style={styles.confirmCancelBtnText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </Modal>
+      </SafeAreaView>
+    );
+  }
+
+  // --- ACADEMIC DEFAULTS UPDATED SUCCESS SCREEN (SEMESTER) ---
+  if (semFlowStep === 'success') {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+
+        <View style={styles.subHeader}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            activeOpacity={0.75}
+            onPress={handleDoneSemesterFlow}
+          >
+            <Ionicons name="chevron-back" size={20} color="#0F172A" />
+          </TouchableOpacity>
+          <View>
+            <Text style={styles.subBrandName}>ScanFusion</Text>
+            <Text style={styles.subBrandWorkspace}>SUPERADMIN WORKSPACE</Text>
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.eyebrow}>SUCCESS FEEDBACK</Text>
+          <Text style={styles.successTitle}>Academic defaults updated</Text>
+
+          <View style={[styles.card, { marginTop: 18 }]}>
+            <View style={styles.checkIconBox}>
+              <Ionicons
+                name="checkmark-circle-outline"
+                size={24}
+                color="#15803D"
+              />
+            </View>
+            <Text style={styles.successCardTitle}>Academic defaults updated</Text>
+            <Text style={styles.successCardDesc}>
+              The new academic defaults have been saved.
+            </Text>
+          </View>
+
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            activeOpacity={0.85}
+            onPress={handleDoneSemesterFlow}
+          >
+            <Text style={styles.primaryBtnText}>Done</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  // --- MAIN SETTINGS SCREEN ---
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+
+      {/* Header */}
+      <View style={styles.header}>
+        <View style={styles.brandGroup}>
+          <View style={styles.logoBox}>
+            <MaterialCommunityIcons name="qrcode-scan" size={22} color="#FFFFFF" />
+          </View>
+          <View>
+            <Text style={styles.brandName}>ScanFusion</Text>
+            <Text style={styles.brandRole}>SUPERADMIN</Text>
+          </View>
+        </View>
+
+        <TouchableOpacity
+          style={styles.avatarBtn}
+          activeOpacity={0.75}
+          onPress={() => router.navigate('/superadmin/profile_superadmin')}
+        >
+          <Ionicons name="person-outline" size={20} color="#1E293B" />
+        </TouchableOpacity>
+      </View>
+
+      {/* Content */}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.eyebrow}>SYSTEM CONFIGURATION</Text>
+        <Text style={styles.title}>Settings</Text>
+        <Text style={styles.subtitle}>
+          Manage the academic defaults for all departments.
+        </Text>
+
+        {/* Academic Defaults Card */}
+        <View style={styles.card}>
+          <Text style={styles.cardHeading}>Academic defaults</Text>
+
+          <View style={styles.row}>
+            <Text style={styles.rowLabel}>Default School Year</Text>
+            <Text style={styles.rowValue}>{schoolYear}</Text>
+          </View>
+
+          <View style={styles.rowDivider} />
+
+          <View style={styles.row}>
+            <Text style={styles.rowLabel}>Default Semester</Text>
+            <Text style={styles.rowValue}>{semester}</Text>
+          </View>
+
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            activeOpacity={0.85}
+            onPress={handleOpenEditSchoolYear}
+          >
+            <Text style={styles.primaryBtnText}>Edit school year</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.secondaryBtn}
+            activeOpacity={0.85}
+            onPress={handleOpenEditSemester}
+          >
+            <Text style={styles.secondaryBtnText}>Edit semester</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* Notice Banner */}
+        <View style={styles.noticeCard}>
+          <Text style={styles.noticeTitle}>Changing the school year</Text>
+          <Text style={styles.noticeBody}>
+            Students from previous school years will automatically become inactive.
+          </Text>
+        </View>
+
+        {/* System Summary Card */}
+        <View style={[styles.card, styles.summaryCard]}>
+          <Text style={[styles.cardHeading, styles.summaryHeading]}>
+            System summary
+          </Text>
+
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryLabel}>Departments</Text>
+            <Text style={styles.summaryValue}>{summary.departments}</Text>
+          </View>
+
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryLabel}>Program Chairs</Text>
+            <Text style={styles.summaryValue}>{summary.programChairs}</Text>
+          </View>
+
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryLabel}>Active instructors</Text>
+            <Text style={styles.summaryValue}>{summary.activeInstructors}</Text>
+          </View>
+
+          <View style={styles.summaryItem}>
+            <Text style={styles.summaryLabel}>Active students</Text>
+            <Text style={styles.summaryValue}>{summary.activeStudents}</Text>
+          </View>
+
+          <View style={[styles.summaryItem, styles.lastSummaryItem]}>
+            <Text style={styles.summaryLabel}>Subjects</Text>
+            <Text style={styles.summaryValue}>{summary.subjects}</Text>
+          </View>
+        </View>
+
+        <Text style={styles.schoolYearSectionTitle}>Students by School Year</Text>
+        {studentsBySchoolYear.map((schoolYearSummary) => {
+          const isCurrentYear = schoolYearSummary.year === schoolYear;
+
+          return (
+            <View style={styles.schoolYearCard} key={schoolYearSummary.year}>
+              <View style={styles.schoolYearCardHeader}>
+                <Text style={styles.schoolYearName}>
+                  {schoolYearSummary.year}
+                </Text>
+                <View
+                  style={[
+                    styles.schoolYearBadge,
+                    !isCurrentYear && styles.previousYearBadge,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.schoolYearBadgeText,
+                      !isCurrentYear && styles.previousYearBadgeText,
+                    ]}
+                  >
+                    {isCurrentYear ? 'Current year' : 'Previous year'}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.schoolYearStats}>
+                {schoolYearSummary.total} total · {schoolYearSummary.active} active ·{' '}
+                {schoolYearSummary.inactive} inactive
+              </Text>
+            </View>
+          );
+        })}
+      </ScrollView>
+
+      {/* Bottom Navigation */}
+      <View style={styles.bottomBar}>
+        <TouchableOpacity
+          style={styles.tabItem}
+          activeOpacity={0.75}
+          onPress={() => router.navigate('/superadmin/dashboard_superadmin')}
+        >
+          <Ionicons name="grid-outline" size={20} color="#64748B" />
+          <Text style={styles.tabText}>Dashboard</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.tabItem}
+          activeOpacity={0.75}
+          onPress={() => router.navigate('/superadmin/manage_superadmin')}
+        >
+          <Ionicons name="options-outline" size={20} color="#64748B" />
+          <Text style={styles.tabText}>Manage</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.tabItem}
+          activeOpacity={0.75}
+          onPress={() => router.navigate('/superadmin/archive_superadmin')}
+        >
+          <Ionicons name="archive-outline" size={20} color="#64748B" />
+          <Text style={styles.tabText}>Archive</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.tabItem} activeOpacity={1}>
+          <View style={styles.activePill}>
+            <Ionicons name="settings-outline" size={20} color="#1D5CE5" />
+          </View>
+          <Text style={styles.activeTabText}>Settings</Text>
+        </TouchableOpacity>
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: '#F3F7FC',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  subHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  subBrandName: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  subBrandWorkspace: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
+    letterSpacing: 0.6,
+  },
+  brandGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  logoBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#132440',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  brandName: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  brandRole: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
+    letterSpacing: 0.6,
+  },
+  avatarBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 18,
+    paddingBottom: 36,
+  },
+  editScrollContent: {
+    padding: 18,
+    paddingBottom: 104,
+  },
+  eyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D5CE5',
+    letterSpacing: 0.8,
+    marginBottom: 4,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#0F172A',
+    marginBottom: 6,
+  },
+  successTitle: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#0F172A',
+    lineHeight: 34,
+    marginBottom: 6,
+  },
+  subtitle: {
+    fontSize: 14,
+    color: '#475569',
+    lineHeight: 20,
+    marginBottom: 18,
+  },
+  card: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    padding: 18,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  editCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  cardHeading: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 14,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 8,
+  },
+  selectBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 48,
+  },
+  selectValue: {
+    fontSize: 15,
+    fontWeight: '500',
+    color: '#0F172A',
+  },
+  readonlyBox: {
+    justifyContent: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 48,
+  },
+  readonlyValue: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  dropdownList: {
+    marginTop: 6,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+  },
+  dropdownItem: {
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  dropdownItemActive: {
+    backgroundColor: '#EFF6FF',
+  },
+  dropdownItemText: {
+    fontSize: 14,
+    color: '#334155',
+  },
+  dropdownItemTextActive: {
+    fontWeight: '700',
+    color: '#1D5CE5',
+  },
+  radioGroup: {
+    gap: 10,
+  },
+  radioPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignSelf: 'flex-start',
+  },
+  radioPillSelected: {
+    backgroundColor: '#EFF6FF',
+  },
+  radioOuter: {
+    width: 16,
+    height: 16,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: '#475569',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOuterSelected: {
+    borderColor: '#1D5CE5',
+  },
+  radioInner: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#1D5CE5',
+  },
+  radioLabel: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: '#334155',
+  },
+  radioLabelSelected: {
+    fontWeight: '700',
+    color: '#1D5CE5',
+  },
+  amberNoticeCard: {
+    marginTop: 14,
+    backgroundColor: '#FEF3C7',
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+  },
+  amberModalBox: {
+    backgroundColor: '#FEF3C7',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    marginBottom: 18,
+  },
+  amberNoticeTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#92400E',
+    marginBottom: 4,
+  },
+  amberNoticeBody: {
+    fontSize: 13,
+    color: '#92400E',
+    lineHeight: 19,
+  },
+  stickyFooter: {
+    padding: 16,
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+  },
+  stickyPrimaryBtn: {
+    backgroundColor: '#1D5CE5',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  confirmBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+  },
+  confirmCard: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 22,
+  },
+  confirmEyebrow: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#1D5CE5',
+    letterSpacing: 0.8,
+    marginBottom: 6,
+  },
+  confirmTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0F172A',
+    lineHeight: 28,
+    marginBottom: 8,
+  },
+  confirmSubtitle: {
+    fontSize: 14,
+    color: '#475569',
+    lineHeight: 20,
+    marginBottom: 16,
+  },
+  confirmPrimaryBtn: {
+    backgroundColor: '#1D5CE5',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  confirmCancelBtn: {
+    backgroundColor: '#F1F5F9',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  confirmCancelBtnText: {
+    color: '#1D5CE5',
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  checkIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#DCFCE7',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  successCardTitle: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 6,
+  },
+  successCardDesc: {
+    fontSize: 14,
+    color: '#475569',
+    lineHeight: 20,
+  },
+  summaryCard: {
+    padding: 12,
+    marginBottom: 8,
+  },
+  summaryHeading: {
+    fontSize: 14,
+    marginBottom: 8,
+  },
+  summaryLabel: {
+    fontSize: 11,
+    color: '#64748B',
+  },
+  summaryValue: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 4,
+  },
+  rowDivider: {
+    height: 1,
+    backgroundColor: '#EEF2F6',
+    marginVertical: 10,
+  },
+  rowLabel: {
+    fontSize: 14,
+    color: '#64748B',
+    fontWeight: '400',
+  },
+  rowValue: {
+    fontSize: 14.5,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  primaryBtn: {
+    backgroundColor: '#1D5CE5',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginTop: 16,
+  },
+  primaryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  secondaryBtn: {
+    backgroundColor: '#EEF3FA',
+    borderRadius: 12,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  secondaryBtnText: {
+    color: '#1D5CE5',
+    fontSize: 14.5,
+    fontWeight: '700',
+  },
+  noticeCard: {
+    backgroundColor: '#FBF0CF',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#F2DDA0',
+  },
+  noticeTitle: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#764E08',
+    marginBottom: 2,
+  },
+  noticeBody: {
+    fontSize: 11,
+    color: '#82580D',
+    lineHeight: 14,
+  },
+  summaryItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  lastSummaryItem: {
+    marginBottom: 0,
+  },
+  schoolYearSectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginBottom: 10,
+  },
+  schoolYearCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  schoolYearCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  schoolYearName: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  schoolYearBadge: {
+    backgroundColor: '#EFF6FF',
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    marginLeft: 8,
+  },
+  schoolYearBadgeText: {
+    color: '#1D5CE5',
+    fontSize: 9,
+    fontWeight: '700',
+  },
+  previousYearBadge: {
+    backgroundColor: '#F1F5F9',
+  },
+  previousYearBadgeText: {
+    color: '#64748B',
+  },
+  schoolYearStats: {
+    color: '#64748B',
+    fontSize: 11,
+    marginTop: 4,
+  },
+  bottomBar: {
+    flexDirection: 'row',
+    backgroundColor: '#FFFFFF',
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  activePill: {
+    backgroundColor: '#EFF6FF',
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  tabText: {
+    fontSize: 11,
+    color: '#64748B',
+    fontWeight: '600',
+  },
+  activeTabText: {
+    color: '#1D5CE5',
+    fontWeight: '700',
+    fontSize: 11,
+  },
+});
