@@ -30,7 +30,7 @@ export default function ProfileSuperadmin() {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.navigate('/superadmin/dashboard_superadmin');
+      router.replace('/superadmin/saDashboard');
     }
   };
 

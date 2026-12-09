@@ -650,7 +650,7 @@ export default function SettingsSuperadmin() {
         <TouchableOpacity
           style={styles.tabItem}
           activeOpacity={0.75}
-          onPress={() => router.navigate('/superadmin/dashboard_superadmin')}
+          onPress={() => router.replace('/superadmin/saDashboard')}
         >
           <Ionicons name="grid-outline" size={20} color="#64748B" />
           <Text style={styles.tabText}>Dashboard</Text>
@@ -659,7 +659,7 @@ export default function SettingsSuperadmin() {
         <TouchableOpacity
           style={styles.tabItem}
           activeOpacity={0.75}
-          onPress={() => router.navigate('/superadmin/manage_superadmin')}
+          onPress={() => router.replace('/superadmin/saManage')}
         >
           <Ionicons name="options-outline" size={20} color="#64748B" />
           <Text style={styles.tabText}>Manage</Text>
@@ -668,7 +668,7 @@ export default function SettingsSuperadmin() {
         <TouchableOpacity
           style={styles.tabItem}
           activeOpacity={0.75}
-          onPress={() => router.navigate('/superadmin/archive_superadmin')}
+          onPress={() => router.replace('/superadmin/archive_superadmin')}
         >
           <Ionicons name="archive-outline" size={20} color="#64748B" />
           <Text style={styles.tabText}>Archive</Text>

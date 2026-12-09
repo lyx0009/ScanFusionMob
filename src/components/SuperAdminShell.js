@@ -19,8 +19,8 @@ const colors = {
 const tabs = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid-outline', route: '/superadmin/saDashboard' },
   { id: 'manage', label: 'Manage', icon: 'options-outline', route: '/superadmin/saManage' },
-  { id: 'archive', label: 'Archive', icon: 'archive-outline' },
-  { id: 'settings', label: 'Settings', icon: 'settings-outline' },
+  { id: 'archive', label: 'Archive', icon: 'archive-outline', route: '/superadmin/archive_superadmin' },
+  { id: 'settings', label: 'Settings', icon: 'settings-outline', route: '/superadmin/settings_superadmin' },
 ];
 
 function NavigationTab({ tab, active }) {
@@ -65,9 +65,14 @@ export default function SuperAdminShell({ activeTab, children }) {
               <Text style={styles.brandRole}>SUPERADMIN</Text>
             </View>
           </View>
-          <View style={styles.profileButton}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open profile"
+            onPress={() => router.push('/superadmin/profile_superadmin')}
+            style={styles.profileButton}
+          >
             <Ionicons name="person-outline" size={19} color={colors.navy} />
-          </View>
+          </Pressable>
         </View>
         {children}
         <View style={styles.bottomBar}>

@@ -15,6 +15,7 @@ export default function RootLayout() {
           <Stack.Screen name="index" />
           <Stack.Screen name="(landing)" options={{ title: 'Landing' }} />
           <Stack.Screen name="(appHome)" options={{ title: 'MainApp' }} />
+          <Stack.Screen name="superadmin" />
         </Stack>
       </GestureHandlerRootView>
     </QueryClientProvider>
