@@ -1,5 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import SuperAdminShell from '../../../components/SuperAdminShell';
 
 const programChairs = [
@@ -68,12 +75,27 @@ const colors = {
 };
 
 export default function SuperAdminDashboard() {
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    setTimeout(() => setRefreshing(false), 350);
+  };
+
   return (
     <SuperAdminShell activeTab="dashboard">
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.blue]}
+            tintColor={colors.blue}
+          />
+        }
       >
         <Text style={styles.eyebrow}>SYSTEM OVERVIEW</Text>
         <Text style={styles.title}>Dashboard</Text>
