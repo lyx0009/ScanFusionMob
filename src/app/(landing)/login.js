@@ -18,6 +18,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { loginAPI } from './../../api/Login/login';
 
+const getDashboardRoute = (user) => {
+  const role = typeof user?.role === 'string' ? user.role.trim().toLowerCase() : '';
+  return role === 'student'
+    ? '/students/dashboard_student'
+    : '/superadmin/saDashboard';
+};
+
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -39,7 +46,7 @@ export default function LoginScreen() {
         }
 
         setFeedback('');
-        router.replace('/superadmin/saDashboard');
+        router.replace(getDashboardRoute(user));
       } catch (error) {
         console.error('Error saving session:', error);
         setFeedback('Login success, pero may error sa pag-save ng session.');
@@ -60,8 +67,15 @@ export default function LoginScreen() {
     const checkToken = async () => {
       try {
         const token = await AsyncStorage.getItem('token');
+        const storedUser = await AsyncStorage.getItem('user');
         if (token && isMounted) {
-          router.replace('/superadmin/saDashboard');
+          let user = null;
+          try {
+            user = storedUser ? JSON.parse(storedUser) : null;
+          } catch (error) {
+            console.error('Error reading saved user:', error);
+          }
+          router.replace(getDashboardRoute(user));
         }
       } catch (error) {
         console.error('Error checking token:', error);
