@@ -1,68 +1,136 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import ProgramChairDeleteDialog from '../../../components/ProgramChairDeleteDialog';
 import ProgramChairForm from '../../../components/ProgramChairForm';
 import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
-import StudentWorkflowShell, {
-  studentTheme as colors,
-} from '../../../components/StudentWorkflowShell';
+import axiosInstance from '../../../helpers/axiosInstance';
 
-const initialProgramChairs = [
-  {
-    id: 'PC-001',
-    firstName: 'Maria',
-    lastName: 'Santos',
-    name: 'Maria Santos',
-    email: 'm.santos@scanfusion.edu',
-    departmentCode: 'CCS',
-    departmentName: 'College of Computer Studies',
-    instructors: 12,
-    students: 386,
-    lastUpdated: 'Aug 12, 2026',
-  },
-  {
-    id: 'PC-002',
-    firstName: 'Daniel',
-    lastName: 'Reyes',
-    name: 'Daniel Reyes',
-    email: 'd.reyes@scanfusion.edu',
-    departmentCode: 'COE',
-    departmentName: 'College of Engineering',
-    instructors: 9,
-    students: 241,
-    lastUpdated: 'Aug 19, 2026',
-  },
-  {
-    id: 'PC-003',
-    firstName: 'Elena',
-    lastName: 'Cruz',
-    name: 'Elena Cruz',
-    email: 'e.cruz@scanfusion.edu',
-    departmentCode: 'CBA',
-    departmentName: 'College of Business',
-    instructors: 7,
-    students: 198,
-    lastUpdated: 'Sep 2, 2026',
-  },
-];
+const colors = {
+  navy: '#1C3A60',
+  text: '#172A45',
+  secondary: '#586F8C',
+  muted: '#7C899A',
+  mutedBlue: '#6E88B2',
+  blue: '#2D63FF',
+  border: '#DCE6F2',
+  lightBlue: '#E8F0FF',
+  white: '#FFFFFF',
+  background: '#F7F9FC',
+};
+
+function toList(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.data)) return payload.data;
+  return [];
+}
+
+function splitName(fullName = '') {
+  const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { firstName: '', lastName: '' };
+  if (parts.length === 1) return { firstName: parts[0], lastName: '' };
+  return {
+    firstName: parts[0],
+    lastName: parts.slice(1).join(' '),
+  };
+}
+
+function formatDateLabel(rawDate) {
+  if (!rawDate) return '';
+  const parsed = new Date(rawDate);
+  if (Number.isNaN(parsed.getTime())) return String(rawDate);
+  return parsed.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function normalizeChair(item, index) {
+  const deptObj =
+    item?.department && typeof item.department === 'object'
+      ? item.department
+      : null;
+
+  const firstName =
+    item?.first_name ?? item?.firstName ?? splitName(item?.name).firstName;
+  const lastName =
+    item?.last_name ?? item?.lastName ?? splitName(item?.name).lastName;
+  const fullName =
+    item?.name ??
+    [firstName, lastName].filter(Boolean).join(' ') ??
+    'Program Chair';
+
+  const departmentCode =
+    item?.department_code ??
+    item?.departmentCode ??
+    deptObj?.code ??
+    deptObj?.department_code ??
+    '';
+  const departmentName =
+    item?.department_name ??
+    item?.departmentName ??
+    (typeof item?.department === 'string' ? item.department : null) ??
+    deptObj?.name ??
+    deptObj?.department_name ??
+    '';
+
+  return {
+    id: item?.id ?? item?.email ?? `chair-${index}`,
+    firstName,
+    lastName,
+    name: fullName,
+    email: item?.email ?? '',
+    departmentId: item?.department_id ?? deptObj?.id ?? null,
+    departmentCode,
+    departmentName,
+    instructors: Number(
+      item?.instructors_count ??
+        deptObj?.instructors_count ??
+        item?.instructors ??
+        0,
+    ),
+    students: Number(
+      item?.students_count ??
+        deptObj?.students_count ??
+        item?.students ??
+        0,
+    ),
+    lastUpdated: formatDateLabel(
+      item?.updated_at ?? item?.lastUpdated ?? item?.updated ?? '',
+    ),
+    isNew: false,
+  };
+}
 
 function ProgramChairCard({ chair, onEdit }) {
   return (
-    <View style={styles.chairCard}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Edit ${chair.name}`}
+      onPress={onEdit}
+      style={({ pressed }) => [
+        styles.chairCard,
+        pressed && styles.cardPressed,
+      ]}
+    >
       <View style={styles.cardHeading}>
         <View style={styles.chairIcon}>
           <Ionicons
             name="shield-checkmark-outline"
-            size={24}
+            size={20}
             color={colors.blue}
           />
         </View>
@@ -72,39 +140,85 @@ function ProgramChairCard({ chair, onEdit }) {
             {chair.email}
           </Text>
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Edit ${chair.name}`}
-          onPress={onEdit}
-          style={styles.editButton}
-        >
-          <Ionicons name="chevron-forward" size={23} color={colors.blue} />
-        </Pressable>
+        <Ionicons name="chevron-forward" size={19} color={colors.secondary} />
       </View>
 
       <Text style={styles.departmentText}>
-        {chair.departmentCode} · {chair.departmentName}
+        {[chair.departmentCode, chair.departmentName].filter(Boolean).join(' · ') ||
+          'Unassigned Department'}
       </Text>
 
-      <View style={styles.cardDivider} />
       <View style={styles.cardFooter}>
         <Text style={styles.metricsText}>
-          {chair.instructors} instructors
-          {'  ·  '}
-          {chair.students} students
+          {chair.instructors} instructors · {chair.students} students
         </Text>
         <Text style={styles.updatedText}>{chair.lastUpdated}</Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 export default function SuperAdminProgramChairs() {
-  const [chairs, setChairs] = useState(initialProgramChairs);
+  const { chairId, chairEmail } = useLocalSearchParams();
+  const [chairs, setChairs] = useState([]);
+  const [departmentsCount, setDepartmentsCount] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [formChair, setFormChair] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
+
+  const fetchChairs = useCallback(async (isRefresh = false) => {
+    try {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError('');
+
+      const [chairsRes, deptsRes] = await Promise.all([
+        axiosInstance.get('/admin/program-chairs'),
+        axiosInstance.get('/admin/departments'),
+      ]);
+
+      const list = toList(chairsRes.data).map(normalizeChair);
+      const deptsList = toList(deptsRes.data);
+
+      setChairs(list);
+      setDepartmentsCount(deptsRes.data?.meta?.total ?? deptsList.length);
+    } catch (err) {
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Hindi ma-load ang program chairs.',
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchChairs(false);
+  }, [fetchChairs]);
+
+  useEffect(() => {
+    if (!chairs.length || formChair) return;
+    if (!chairId && !chairEmail) return;
+
+    const matched = chairs.find(
+      (item) =>
+        (chairId && String(item.id) === String(chairId)) ||
+        (chairEmail &&
+          String(item.email).toLowerCase() === String(chairEmail).toLowerCase()),
+    );
+    if (matched) {
+      setFormChair(matched);
+    }
+  }, [chairs, chairId, chairEmail, formChair]);
 
   const visibleChairs = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -114,52 +228,81 @@ export default function SuperAdminProgramChairs() {
         .includes(query),
     );
   }, [chairs, search]);
-  const totalChairCount = 8 + chairs.length - initialProgramChairs.length;
 
   const beginAdd = () => {
     setFormChair({
-      id: `PC-NEW-${Date.now()}`,
+      id: null,
       firstName: '',
       lastName: '',
       name: '',
       email: '',
+      departmentId: null,
       departmentCode: '',
       departmentName: '',
       isNew: true,
     });
   };
 
-  const saveChair = (updatedChair) => {
-    const { isNew, ...chair } = updatedChair;
-    if (isNew) {
-      setChairs((currentChairs) => [
-        ...currentChairs,
-        {
-          ...chair,
-          instructors: 0,
-          students: 0,
-          lastUpdated: 'Today',
-        },
-      ]);
-    } else {
-      setChairs((currentChairs) =>
-        currentChairs.map((currentChair) =>
-          currentChair.id === chair.id
-            ? { ...currentChair, ...chair }
-            : currentChair,
-        ),
+  const saveChair = async (updatedChair) => {
+    try {
+      const combinedName =
+        updatedChair.name ||
+        [updatedChair.firstName, updatedChair.lastName]
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+
+      const payload = {
+        name: combinedName,
+        first_name: updatedChair.firstName ?? '',
+        last_name: updatedChair.lastName ?? '',
+        email: updatedChair.email,
+        department_id: updatedChair.departmentId ?? null,
+        department_code: updatedChair.departmentCode ?? '',
+        department_name: updatedChair.departmentName ?? '',
+      };
+
+      if (updatedChair.isNew || !updatedChair.id) {
+        await axiosInstance.post('/admin/program-chairs', payload);
+      } else {
+        await axiosInstance.put(
+          `/admin/program-chairs/${updatedChair.id}`,
+          payload,
+        );
+      }
+
+      setFormChair(null);
+      await fetchChairs(true);
+    } catch (err) {
+      Alert.alert(
+        'Error',
+        err?.response?.data?.message ||
+          err?.message ||
+          'Hindi na-save ang program chair.',
       );
     }
-    setFormChair(null);
   };
 
-  const confirmDelete = () => {
-    if (!formChair) return;
-    setChairs((currentChairs) =>
-      currentChairs.filter((chair) => chair.id !== formChair.id),
-    );
-    setDeleteOpen(false);
-    setFormChair(null);
+  const confirmDelete = async () => {
+    if (!formChair?.id) {
+      setDeleteOpen(false);
+      setFormChair(null);
+      return;
+    }
+
+    try {
+      await axiosInstance.delete(`/admin/program-chairs/${formChair.id}`);
+      setDeleteOpen(false);
+      setFormChair(null);
+      await fetchChairs(true);
+    } catch (err) {
+      Alert.alert(
+        'Error',
+        err?.response?.data?.message ||
+          err?.message ||
+          'Hindi na-delete ang program chair.',
+      );
+    }
   };
 
   const closeForm = () => {
@@ -167,8 +310,35 @@ export default function SuperAdminProgramChairs() {
     setDeleteOpen(false);
   };
 
+  const handleBackPress = () => {
+    if (formChair) {
+      closeForm();
+      return;
+    }
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/superadmin/saDashboard');
+    }
+  };
+
   return (
-    <StudentWorkflowShell onBack={formChair ? closeForm : undefined}>
+    <SafeAreaView style={styles.screen} edges={['top', 'bottom']}>
+      <View style={styles.topHeader}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          onPress={handleBackPress}
+          style={styles.backButton}
+        >
+          <Ionicons name="chevron-back" size={19} color={colors.text} />
+        </Pressable>
+        <View style={styles.headerCopy}>
+          <Text style={styles.brandTitle}>ScanFusion</Text>
+          <Text style={styles.workspaceSubtitle}>SUPERADMIN WORKSPACE</Text>
+        </View>
+      </View>
+
       {formChair ? (
         <View style={styles.formContainer}>
           <ProgramChairForm
@@ -186,18 +356,28 @@ export default function SuperAdminProgramChairs() {
       ) : (
         <View style={styles.listBody}>
           <ScrollView
+            style={styles.scrollView}
             contentContainerStyle={styles.listContent}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => fetchChairs(true)}
+                colors={[colors.blue]}
+                tintColor={colors.blue}
+              />
+            }
           >
             <Text style={styles.eyebrow}>MANAGE DIRECTORY</Text>
             <Text style={styles.title}>Program Chairs</Text>
             <Text style={styles.subtitle}>
-              {totalChairCount} Program Chairs across 6 departments.
+              {chairs.length} Program Chairs across {departmentsCount}{' '}
+              {departmentsCount === 1 ? 'department' : 'departments'}.
             </Text>
 
             <View style={styles.searchBox}>
-              <Ionicons name="search-outline" size={20} color={colors.secondary} />
+              <Ionicons name="search-outline" size={19} color={colors.secondary} />
               <TextInput
                 onChangeText={setSearch}
                 placeholder="Search program chairs"
@@ -213,7 +393,7 @@ export default function SuperAdminProgramChairs() {
                 onPress={beginAdd}
                 style={styles.addButton}
               >
-                <Ionicons name="add" size={18} color={colors.white} />
+                <Ionicons name="add" size={17} color={colors.white} />
                 <Text style={styles.addButtonText}>Add</Text>
               </Pressable>
               <Pressable
@@ -233,10 +413,20 @@ export default function SuperAdminProgramChairs() {
             </View>
 
             <View style={styles.chairList}>
-              {visibleChairs.length ? (
+              {loading && !refreshing ? (
+                <ActivityIndicator
+                  size="small"
+                  color={colors.blue}
+                  style={styles.loader}
+                />
+              ) : error ? (
+                <View style={styles.emptyState}>
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              ) : visibleChairs.length ? (
                 visibleChairs.map((chair) => (
                   <ProgramChairCard
-                    key={chair.id}
+                    key={String(chair.id)}
                     chair={chair}
                     onEdit={() => setFormChair(chair)}
                   />
@@ -260,78 +450,120 @@ export default function SuperAdminProgramChairs() {
           )}
         </View>
       )}
-    </StudentWorkflowShell>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  topHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 19,
+    paddingVertical: 10,
+    backgroundColor: colors.white,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  backButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: colors.lightBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 10,
+  },
+  headerCopy: {
+    flex: 1,
+  },
+  brandTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '800',
+    lineHeight: 20,
+  },
+  workspaceSubtitle: {
+    color: colors.secondary,
+    fontSize: 10,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+    marginTop: 1,
+  },
   listBody: {
+    flex: 1,
+  },
+  scrollView: {
     flex: 1,
   },
   listContent: {
     paddingHorizontal: 19,
-    paddingTop: 32,
-    paddingBottom: 26,
+    paddingTop: 16,
+    paddingBottom: 22,
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
+    letterSpacing: 0.3,
   },
   title: {
     color: colors.text,
-    fontSize: 31,
-    lineHeight: 39,
+    fontSize: 28,
+    lineHeight: 34,
     fontWeight: '800',
-    marginTop: 10,
+    marginTop: 4,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 15,
-    lineHeight: 21,
-    marginTop: 5,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 3,
   },
   searchBox: {
-    height: 46,
-    paddingHorizontal: 13,
+    height: 44,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
+    gap: 8,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 13,
     backgroundColor: colors.white,
-    marginTop: 17,
+    marginTop: 13,
   },
   searchInput: {
     flex: 1,
     color: colors.text,
-    fontSize: 14,
+    fontSize: 13,
   },
   toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    marginTop: 14,
+    marginTop: 11,
   },
   addButton: {
-    minHeight: 45,
-    paddingHorizontal: 13,
+    minHeight: 40,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 4,
     borderRadius: 12,
     backgroundColor: colors.blue,
   },
   addButtonText: {
     color: colors.white,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '800',
   },
   importButton: {
-    minHeight: 45,
-    paddingHorizontal: 13,
+    minHeight: 40,
+    paddingHorizontal: 12,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
@@ -343,8 +575,8 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   templateButton: {
-    minHeight: 45,
-    paddingHorizontal: 7,
+    minHeight: 40,
+    paddingHorizontal: 8,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -354,29 +586,32 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   chairList: {
-    marginTop: 14,
+    marginTop: 12,
   },
   chairCard: {
-    paddingHorizontal: 14,
-    paddingVertical: 15,
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 20,
-    backgroundColor: colors.white,
-    marginBottom: 13,
+    borderRadius: 17,
+    paddingHorizontal: 13,
+    paddingVertical: 13,
+    marginBottom: 12,
+  },
+  cardPressed: {
+    opacity: 0.85,
   },
   cardHeading: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   chairIcon: {
-    width: 43,
-    height: 43,
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.lightBlue,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 14,
-    backgroundColor: colors.lightBlue,
-    marginRight: 9,
+    marginRight: 10,
   },
   chairCopy: {
     flex: 1,
@@ -384,36 +619,28 @@ const styles = StyleSheet.create({
   },
   chairName: {
     color: colors.text,
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '800',
   },
   chairEmail: {
     color: colors.secondary,
     fontSize: 12,
-    marginTop: 3,
-  },
-  editButton: {
-    width: 35,
-    height: 42,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 4,
+    marginTop: 2,
   },
   departmentText: {
     color: colors.secondary,
     fontSize: 13,
-    marginTop: 11,
-  },
-  cardDivider: {
-    height: 1,
-    backgroundColor: colors.border,
+    lineHeight: 18,
     marginTop: 10,
-    marginBottom: 9,
   },
   cardFooter: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    marginTop: 10,
+    paddingTop: 8,
     gap: 6,
   },
   metricsText: {
@@ -424,14 +651,23 @@ const styles = StyleSheet.create({
   },
   updatedText: {
     color: colors.secondary,
-    fontSize: 11,
+    fontSize: 12,
+  },
+  loader: {
+    paddingVertical: 20,
+  },
+  errorText: {
+    color: '#B91C1C',
+    fontSize: 13,
+    fontWeight: '600',
+    textAlign: 'center',
   },
   emptyState: {
-    padding: 20,
+    padding: 18,
     alignItems: 'center',
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 16,
+    borderRadius: 17,
     backgroundColor: colors.white,
   },
   emptyTitle: {
@@ -442,8 +678,8 @@ const styles = StyleSheet.create({
   emptyDescription: {
     color: colors.secondary,
     fontSize: 13,
-    lineHeight: 19,
-    marginTop: 6,
+    lineHeight: 18,
+    marginTop: 4,
     textAlign: 'center',
   },
   formContainer: {
