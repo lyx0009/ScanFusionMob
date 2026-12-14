@@ -16,42 +16,50 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { loginAPI } from './../../api/Login/login';
+import { googleLoginAPI, loginAPI } from './../../api/Login/login';
+import { signInWithGoogle } from './../../helpers/googleSignIn';
 
 const getDashboardRoute = (user) => {
   const role = typeof user?.role === 'string' ? user.role.trim().toLowerCase() : '';
-  return role === 'student'
-    ? '/students/dashboard_student'
-    : '/superadmin/saDashboard';
+  if (role === 'student') {
+    return '/students/dashboard_student';
+  }
+  if (role === 'program_chair') {
+    return '/programchair/dashboard';
+  }
+  return '/superadmin/saDashboard';
 };
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
 
-  const { mutateAsync: loginFunction, isPending } = useMutation({
+  const completeLogin = async (response) => {
+    try {
+      const token = response?.token ?? response?.data?.token;
+      const user = response?.user ?? response?.data?.user;
+
+      if (!token || !user) {
+        throw new Error('The login response did not include a session.');
+      }
+
+      await AsyncStorage.setItem('token', token);
+      await AsyncStorage.setItem('user', JSON.stringify(user));
+
+      setFeedback('');
+      router.replace(getDashboardRoute(user));
+    } catch (error) {
+      console.error('Error saving session:', error);
+      setFeedback('Login success, pero may error sa pag-save ng session.');
+    }
+  };
+
+  const { mutateAsync: loginFunction, isPending: isPasswordPending } = useMutation({
     mutationKey: ['login-api'],
     mutationFn: (data) => loginAPI(data),
-    onSuccess: async (response) => {
-      try {
-        const token = response?.token ?? response?.data?.token;
-        const user = response?.user ?? response?.data?.user;
-
-        if (token) {
-          await AsyncStorage.setItem('token', token);
-        }
-        if (user) {
-          await AsyncStorage.setItem('user', JSON.stringify(user));
-        }
-
-        setFeedback('');
-        router.replace(getDashboardRoute(user));
-      } catch (error) {
-        console.error('Error saving session:', error);
-        setFeedback('Login success, pero may error sa pag-save ng session.');
-      }
-    },
+    onSuccess: completeLogin,
     onError: (error) => {
       const message =
         error?.response?.data?.message ||
@@ -60,6 +68,23 @@ export default function LoginScreen() {
       setFeedback(message);
     },
   });
+
+  const { mutateAsync: googleLoginFunction, isPending: isGoogleLoginPending } =
+    useMutation({
+      mutationKey: ['google-login-api'],
+      mutationFn: (idToken) => googleLoginAPI(idToken),
+      onSuccess: completeLogin,
+      onError: (error) => {
+        const message =
+          error?.response?.data?.message ||
+          error?.message ||
+          'Google sign-in failed.';
+        setFeedback(message);
+      },
+    });
+
+  const isPending =
+    isPasswordPending || isGoogleLoginPending || isGoogleSigningIn;
 
   useEffect(() => {
     let isMounted = true;
@@ -105,8 +130,27 @@ export default function LoginScreen() {
     }
   };
 
-  const handleGoogleSignInPress = () => {
-    setFeedback('Google sign-in is not connected yet.');
+  const handleGoogleSignInPress = async () => {
+    setFeedback('');
+    setIsGoogleSigningIn(true);
+
+    try {
+      const idToken = await signInWithGoogle();
+      if (!idToken) {
+        setFeedback('Google sign-in was cancelled.');
+        return;
+      }
+
+      await googleLoginFunction(idToken);
+    } catch (error) {
+      const message =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Could not complete Google sign-in.';
+      setFeedback(message);
+    } finally {
+      setIsGoogleSigningIn(false);
+    }
   };
 
   return (

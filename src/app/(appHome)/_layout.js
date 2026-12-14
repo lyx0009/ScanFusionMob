@@ -6,6 +6,7 @@ export default function AppHomeLayout() {
       initialRouteName="superadmin/saDashboard"
       screenOptions={{ headerShown: false, animation: 'slide_from_right' }}
     >
+      <Stack.Screen name="programchair/dashboard" />
       <Stack.Screen name="superadmin/saDashboard" />
       <Stack.Screen name="superadmin/saManage" />
       <Stack.Screen name="superadmin/saStudents" />
