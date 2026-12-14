@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
@@ -11,16 +11,87 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { logoutAPI } from '../../api/Login/login';
+import { getCurrentUser } from '../../api/Users/users';
+
+const getProfileDisplayName = (user) => {
+  const fullName = user?.name ?? user?.full_name ?? user?.fullName;
+  if (typeof fullName === 'string' && fullName.trim()) {
+    return fullName.trim();
+  }
+
+  const firstName = user?.first_name ?? user?.firstName;
+  const lastName = user?.last_name ?? user?.lastName;
+  const combinedName = [firstName, lastName]
+    .filter((part) => typeof part === 'string')
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(' ');
+
+  if (combinedName) {
+    return combinedName;
+  }
+
+  return typeof user?.username === 'string' ? user.username.trim() : '';
+};
 
 export default function ProfileSuperadmin() {
-  const [profile] = useState({
-    name: 'Avery Morgan',
-    role: 'Superadmin',
-    email: 'avery.morgan@scanfusion.edu',
-  });
+  const [profile, setProfile] = useState(null);
+  const [isLoadingProfile, setIsLoadingProfile] = useState(true);
+  const [profileError, setProfileError] = useState('');
 
   // 'idle' | 'confirm' | 'signed_out'
   const [signOutStep, setSignOutStep] = useState('idle');
+  const [isSigningOut, setIsSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState('');
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadCurrentUser = async () => {
+      setIsLoadingProfile(true);
+      setProfileError('');
+
+      try {
+        const response = await getCurrentUser();
+        const userData = response?.user ?? response?.data ?? response;
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (!userData || typeof userData !== 'object') {
+          setProfileError('Unable to load user profile details.');
+          setProfile(null);
+        } else {
+          const displayName = getProfileDisplayName(userData);
+          if (!displayName) {
+            console.warn('Profile API response does not include a recognized name field.');
+          }
+          setProfile({ ...userData, displayName });
+        }
+      } catch (error) {
+        if (!isMounted) {
+          return;
+        }
+        setProfileError(
+          error?.message || 'Failed to load profile information. Please try again.'
+        );
+        setProfile(null);
+      } finally {
+        if (isMounted) {
+          setIsLoadingProfile(false);
+        }
+      }
+    };
+
+    loadCurrentUser();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const handleBack = () => {
     if (signOutStep === 'signed_out') {
@@ -34,9 +105,41 @@ export default function ProfileSuperadmin() {
     }
   };
 
-  const handleConfirmSignOut = () => {
-    // TODO: Clear auth token / session state
-    setSignOutStep('signed_out');
+  const handleConfirmSignOut = async () => {
+    if (isSigningOut) {
+      return;
+    }
+
+    setIsSigningOut(true);
+    setSignOutError('');
+
+    try {
+      let serverLogoutFailed = false;
+
+      try {
+        await logoutAPI();
+      } catch (error) {
+        console.error('Server logout request failed:', error?.message);
+        serverLogoutFailed = true;
+      }
+
+      try {
+        await AsyncStorage.multiRemove(['token', 'user']);
+      } catch (error) {
+        console.error('Could not clear local session:', error?.message);
+        setSignOutError('Could not clear the saved session. Please try again.');
+        return;
+      }
+
+      if (serverLogoutFailed) {
+        setSignOutError(
+          'You are signed out on this device, but the server could not confirm ending your session.'
+        );
+      }
+      setSignOutStep('signed_out');
+    } finally {
+      setIsSigningOut(false);
+    }
   };
 
   const handleGoToSignIn = () => {
@@ -86,6 +189,9 @@ export default function ProfileSuperadmin() {
             <Text style={styles.signedOutCardDesc}>
               Sign in again to access the Superadmin workspace.
             </Text>
+            {signOutError ? (
+              <Text style={styles.signOutError}>{signOutError}</Text>
+            ) : null}
           </View>
 
           <TouchableOpacity
@@ -136,9 +242,21 @@ export default function ProfileSuperadmin() {
 
         {/* Profile Info Card */}
         <View style={styles.card}>
-          <Text style={styles.profileName}>{profile.name}</Text>
-          <Text style={styles.profileRole}>{profile.role}</Text>
-          <Text style={styles.profileEmail}>{profile.email}</Text>
+          {isLoadingProfile ? (
+            <Text style={styles.profileStatusText}>Loading profile...</Text>
+          ) : profileError ? (
+            <Text style={styles.profileErrorText}>{profileError}</Text>
+          ) : profile ? (
+            <>
+              <Text style={styles.profileName}>
+                {profile.displayName || 'Name not provided by API'}
+              </Text>
+              <Text style={styles.profileRole}>{profile.role}</Text>
+              <Text style={styles.profileEmail}>{profile.email}</Text>
+            </>
+          ) : (
+            <Text style={styles.profileStatusText}>No profile data available.</Text>
+          )}
         </View>
 
         {/* Sign Out Action */}
@@ -165,19 +283,26 @@ export default function ProfileSuperadmin() {
             <Text style={styles.confirmSubtitle}>
               You’ll need to sign back in to access the Superadmin workspace.
             </Text>
+            {signOutError ? (
+              <Text style={styles.signOutError}>{signOutError}</Text>
+            ) : null}
 
             <TouchableOpacity
               style={styles.modalSignOutBtn}
               activeOpacity={0.85}
               onPress={handleConfirmSignOut}
+              disabled={isSigningOut}
             >
-              <Text style={styles.modalSignOutText}>Sign out</Text>
+              <Text style={styles.modalSignOutText}>
+                {isSigningOut ? 'Signing out...' : 'Sign out'}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={styles.modalCancelBtn}
               activeOpacity={0.8}
               onPress={() => setSignOutStep('idle')}
+              disabled={isSigningOut}
             >
               <Text style={styles.modalCancelText}>Cancel</Text>
             </TouchableOpacity>
@@ -291,6 +416,16 @@ const styles = StyleSheet.create({
     color: '#64748B',
     marginTop: 6,
   },
+  profileStatusText: {
+    fontSize: 14,
+    color: '#64748B',
+    lineHeight: 20,
+  },
+  profileErrorText: {
+    fontSize: 14,
+    color: '#B91C1C',
+    lineHeight: 20,
+  },
   signOutBtn: {
     backgroundColor: '#B91C1C',
     borderRadius: 12,
@@ -377,6 +512,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#475569',
     lineHeight: 20,
+  },
+  signOutError: {
+    color: '#B91C1C',
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 10,
   },
   signInAgainBtn: {
     backgroundColor: '#1D5CE5',

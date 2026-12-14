@@ -1,6 +1,14 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import SuperAdminShell from '../../../components/SuperAdminShell';
 
 const directories = [
@@ -74,12 +82,27 @@ const colors = {
 };
 
 export default function SuperAdminManage() {
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefresh = () => {
+    setRefreshing(true);
+    setTimeout(() => setRefreshing(false), 350);
+  };
+
   return (
     <SuperAdminShell activeTab="manage">
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[colors.blue]}
+            tintColor={colors.blue}
+          />
+        }
       >
         <Text style={styles.eyebrow}>DATA MANAGEMENT</Text>
         <Text style={styles.title}>Manage</Text>

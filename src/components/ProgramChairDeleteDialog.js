@@ -1,7 +1,27 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { studentTheme as colors } from './StudentWorkflowShell';
 
 export default function ProgramChairDeleteDialog({ onConfirm, onCancel }) {
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirm = async () => {
+    if (deleting) return;
+    try {
+      setDeleting(true);
+      await onConfirm?.();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <Modal
       animationType="fade"
@@ -35,13 +55,19 @@ export default function ProgramChairDeleteDialog({ onConfirm, onCancel }) {
 
           <Pressable
             accessibilityRole="button"
-            onPress={onConfirm}
-            style={styles.deleteButton}
+            disabled={deleting}
+            onPress={handleConfirm}
+            style={[styles.deleteButton, deleting && styles.disabledButton]}
           >
-            <Text style={styles.deleteButtonText}>Delete record</Text>
+            {deleting ? (
+              <ActivityIndicator size="small" color={colors.white} />
+            ) : (
+              <Text style={styles.deleteButtonText}>Delete record</Text>
+            )}
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            disabled={deleting}
             onPress={onCancel}
             style={styles.cancelButton}
           >
@@ -114,6 +140,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#B91F35',
     marginTop: 14,
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
   deleteButtonText: {
     color: colors.white,

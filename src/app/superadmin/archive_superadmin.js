@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Alert,
   StyleSheet,
   Text,
   View,
@@ -8,13 +9,168 @@ import {
   StatusBar,
   TextInput,
   Modal,
+  RefreshControl,
 } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import {
+  archiveStudentAPI,
+  bulkArchiveStudentsAPI,
+  getArchivedStudentsAPI,
+  getInactiveStudentsAPI,
+  restoreStudentAPI,
+} from '../../api/Archive/archive_students';
+import { getSettingsAPI } from '../../api/Settings/settings_superadmin';
+
+const ARCHIVE_REASON_OPTIONS = [
+  'Graduated',
+  'Transferred',
+  'Dropped',
+  'Inactive',
+  'Other',
+];
+
+const formatSchoolYear = (value) =>
+  String(value ?? '')
+    .trim()
+    .replace(/[–—]/g, '-')
+    .replace(/^(\d{4})-(\d{4})$/, '$1–$2');
+
+const fetchCurrentSchoolYear = async () => {
+  const response = await getSettingsAPI();
+  const responseData = response?.data ?? response;
+  const settings = responseData?.data ?? responseData;
+  const schoolYear =
+    settings?.default_school_year ?? settings?.school_year ?? settings?.schoolYear;
+
+  if (typeof schoolYear !== 'string' || !schoolYear.trim()) {
+    throw new Error('Settings API did not return the default school year.');
+  }
+
+  return formatSchoolYear(schoolYear);
+};
+
+const getArchiveRecords = (response) => {
+  const responseData = response?.data ?? response;
+  const records = Array.isArray(responseData?.data)
+    ? responseData.data
+    : Array.isArray(responseData)
+      ? responseData
+      : null;
+
+  if (!records) {
+    throw new Error('Archive API returned an invalid student list.');
+  }
+
+  return records;
+};
+
+const mapArchiveStudent = (student, isArchived) => {
+  const id = student?.id;
+  const name =
+    student?.full_name ??
+    student?.fullName ??
+    student?.name ??
+    [student?.first_name, student?.middle_name, student?.last_name]
+      .filter(Boolean)
+      .join(' ')
+      .trim();
+
+  if (id === null || id === undefined || !name) {
+    throw new Error('Archive API returned a student without an ID or name.');
+  }
+
+  const department = student.department ?? {};
+  const sectionName =
+    typeof student.section === 'object'
+      ? student.section?.section_name ?? student.section?.name
+      : student.section;
+  const yearLevel = String(student.year_level ?? student.yearLevel ?? '—');
+  const yearSection =
+    student.year_section ??
+    student.yearSection ??
+    [yearLevel === '—' ? '' : yearLevel, sectionName]
+      .filter(Boolean)
+      .join(' / ') ??
+    '—';
+  const rawReason = student.archive_reason ?? student.reason;
+  const reason = rawReason
+    ? String(rawReason)
+        .replace(/[_-]+/g, ' ')
+        .replace(/\b\w/g, (letter) => letter.toUpperCase())
+    : '—';
+  const archivedByUser = student.archived_by_user ?? {};
+  const archivedBy =
+    archivedByUser.name ||
+    [archivedByUser.first_name, archivedByUser.last_name]
+      .filter(Boolean)
+      .join(' ') ||
+    student.archived_by ||
+    '';
+
+  return {
+    id: String(id),
+    name: String(name),
+    studentNo: String(
+      student.student_number ??
+        student.student_no ??
+        student.studentNo ??
+        '—'
+    ),
+    dept: String(
+      department.department_code ??
+        department.code ??
+        department.department_name ??
+        student.department_code ??
+        student.dept ??
+        '—'
+    ),
+    yearLevel,
+    yearSection: String(yearSection || '—'),
+    sy: formatSchoolYear(student.school_year ?? student.sy ?? '—'),
+    archivedDate: String(
+      student.archived_at ??
+        student.archived_date ??
+        student.archivedDate ??
+        '—'
+    ),
+    reason,
+    reasonTag: reason,
+    archivedBy: String(archivedBy),
+    status: isArchived ? 'Archived' : 'Inactive',
+  };
+};
+
+const fetchArchiveStudents = async () => {
+  const [inactiveResponse, archivedResponse] = await Promise.all([
+    getInactiveStudentsAPI(),
+    getArchivedStudentsAPI(),
+  ]);
+
+  return {
+    inactive: getArchiveRecords(inactiveResponse).map((student) =>
+      mapArchiveStudent(student, false)
+    ),
+    archived: getArchiveRecords(archivedResponse).map((student) =>
+      mapArchiveStudent(student, true)
+    ),
+  };
+};
+
+const getArchiveErrorMessage = (error) =>
+  error?.response?.data?.message ||
+  error?.message ||
+  'Unable to load archive records. Please try again.';
 
 export default function ArchiveSuperadmin() {
   const [activeTab, setActiveTab] = useState('inactive'); // 'inactive' | 'archived'
+  const [refreshing, setRefreshing] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [schoolYearError, setSchoolYearError] = useState('');
+  const [defaultSchoolYear, setDefaultSchoolYear] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [inactiveSearch, setInactiveSearch] = useState('');
   const [archivedSearch, setArchivedSearch] = useState('');
 
@@ -25,86 +181,106 @@ export default function ArchiveSuperadmin() {
   // Single-student archive flow: null | 'sheet' | 'confirm' | 'success'
   const [singleArchiveStep, setSingleArchiveStep] = useState(null);
   const [targetStudent, setTargetStudent] = useState(null);
-  const [singleReason, setSingleReason] = useState('School year closed');
+  const [singleReason, setSingleReason] = useState('Inactive');
   const [singleReasonDropdownOpen, setSingleReasonDropdownOpen] = useState(false);
 
   // Applied filter states
   const [appliedDept, setAppliedDept] = useState('All');
   const [appliedYearLevel, setAppliedYearLevel] = useState('All');
-  const [appliedSchoolYear, setAppliedSchoolYear] = useState('2025–2026');
+  const [appliedSchoolYear, setAppliedSchoolYear] = useState('');
   const [appliedReason, setAppliedReason] = useState('All');
 
   // Filters bottom sheet & draft selections
   const [filterSheetVisible, setFilterSheetVisible] = useState(false);
   const [draftDept, setDraftDept] = useState('All');
   const [draftYearLevel, setDraftYearLevel] = useState('All');
-  const [draftSchoolYear, setDraftSchoolYear] = useState('2025–2026');
+  const [draftSchoolYear, setDraftSchoolYear] = useState('');
   const [draftReason, setDraftReason] = useState('All');
   const [activeDropdown, setActiveDropdown] = useState(null); // 'dept' | 'year' | 'sy' | 'reason' | null
 
   // Bulk archive 3-step flow state: null | 'setup' | 'confirm' | 'success'
   const [bulkStep, setBulkStep] = useState(null);
-  const [bulkSchoolYear, setBulkSchoolYear] = useState('2025–2026');
-  const [bulkReason, setBulkReason] = useState('School year closed');
+  const [bulkSchoolYear, setBulkSchoolYear] = useState('');
+  const [bulkReason, setBulkReason] = useState('Inactive');
   const [syDropdownOpen, setSyDropdownOpen] = useState(false);
   const [reasonDropdownOpen, setReasonDropdownOpen] = useState(false);
   const [lastBulkCount, setLastBulkCount] = useState(0);
 
-  // Inactive students state
-  const [inactiveStudents, setInactiveStudents] = useState([
-    {
-      id: '1',
-      name: 'Marco Villanueva',
-      studentNo: 'STU-2025-0184',
-      dept: 'COE',
-      yearLevel: 'Year 3',
-      yearSection: 'Year 3 / Section B',
-      sy: '2025–2026',
-      status: 'Inactive',
-    },
-    {
-      id: '2',
-      name: 'Ina Flores',
-      studentNo: 'STU-2025-0240',
-      dept: 'CBA',
-      yearLevel: 'Year 2',
-      yearSection: 'Year 2 / Section A',
-      sy: '2025–2026',
-      status: 'Inactive',
-    },
-  ]);
+  const [inactiveStudents, setInactiveStudents] = useState([]);
+  const [archivedStudents, setArchivedStudents] = useState([]);
 
-  // Archived students state
-  const [archivedStudents, setArchivedStudents] = useState([
-    {
-      id: '101',
-      name: 'Leah Navarro',
-      studentNo: 'STU-2025-0064',
-      dept: 'CCS',
-      yearLevel: 'Year 3',
-      yearSection: 'Year 3 / Section B',
-      sy: '2025–2026',
-      archivedDate: 'Nov 30, 2026',
-      reason: 'School year closed',
-      reasonTag: 'Year closed',
-      archivedBy: 'Avery Morgan',
-      status: 'Archived',
-    },
-    {
-      id: '102',
-      name: 'Ethan Ramos',
-      studentNo: 'STU-2025-0271',
-      dept: 'COE',
-      yearLevel: 'Year 2',
-      yearSection: 'Year 2 / Section A',
-      sy: '2025–2026',
-      archivedDate: 'Nov 21, 2026',
-      reason: 'Withdrawn',
-      reasonTag: 'Withdrawn',
-      archivedBy: 'Avery Morgan',
-      status: 'Archived',
-    },
-  ]);
+  const applyArchiveStudents = useCallback((students) => {
+    setInactiveStudents(students.inactive);
+    setArchivedStudents(students.archived);
+  }, []);
+
+  const applyDefaultSchoolYear = useCallback((schoolYear) => {
+    setDefaultSchoolYear(schoolYear);
+    setAppliedSchoolYear(schoolYear);
+    setDraftSchoolYear(schoolYear);
+    setBulkSchoolYear(schoolYear);
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadStudents = async () => {
+      const [studentsResult, schoolYearResult] = await Promise.allSettled([
+        fetchArchiveStudents(),
+        fetchCurrentSchoolYear(),
+      ]);
+
+      if (!isMounted) return;
+
+      if (studentsResult.status === 'fulfilled') {
+        applyArchiveStudents(studentsResult.value);
+        setLoadError('');
+      } else {
+        setLoadError(getArchiveErrorMessage(studentsResult.reason));
+      }
+
+      if (schoolYearResult.status === 'fulfilled') {
+        applyDefaultSchoolYear(schoolYearResult.value);
+        setSchoolYearError('');
+      } else {
+        setSchoolYearError(getArchiveErrorMessage(schoolYearResult.reason));
+      }
+
+      setIsLoading(false);
+    };
+
+    loadStudents();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [applyArchiveStudents, applyDefaultSchoolYear]);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    setLoadError('');
+    setSchoolYearError('');
+
+    const [studentsResult, schoolYearResult] = await Promise.allSettled([
+      fetchArchiveStudents(),
+      fetchCurrentSchoolYear(),
+    ]);
+
+    if (studentsResult.status === 'fulfilled') {
+      applyArchiveStudents(studentsResult.value);
+    } else {
+      setLoadError(getArchiveErrorMessage(studentsResult.reason));
+    }
+
+    if (schoolYearResult.status === 'fulfilled') {
+      applyDefaultSchoolYear(schoolYearResult.value);
+    } else {
+      setSchoolYearError(getArchiveErrorMessage(schoolYearResult.reason));
+    }
+
+    setIsLoading(false);
+    setRefreshing(false);
+  };
 
   const DEPT_FULL_NAMES = {
     CCS: 'College of Computer Studies',
@@ -128,9 +304,19 @@ export default function ArchiveSuperadmin() {
       .replace('Dec ', 'December ');
   };
 
-  const schoolYearOptions = ['2025–2026', '2024–2025'];
-  const archiveReasonOptions = ['School year closed', 'Withdrawn', 'Other'];
-
+  const schoolYearOptions = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          [
+            defaultSchoolYear,
+            ...inactiveStudents.map((student) => student.sy),
+            ...archivedStudents.map((student) => student.sy),
+          ].filter((schoolYear) => schoolYear && schoolYear !== '—')
+        )
+      ),
+    [defaultSchoolYear, inactiveStudents, archivedStudents]
+  );
   const departmentOptions = useMemo(() => {
     const allDepts = [
       ...inactiveStudents.map((s) => s.dept),
@@ -181,21 +367,19 @@ export default function ArchiveSuperadmin() {
     appliedSchoolYear,
   ]);
 
-  const bulkEligibleStudents = useMemo(() => {
-    const syMatches = inactiveStudents.filter((s) =>
-      matchesSchoolYearFilter(s.sy, bulkSchoolYear)
-    );
-    return syMatches.length > 0 ? syMatches : inactiveStudents;
-  }, [inactiveStudents, bulkSchoolYear]);
-
   const reasonCounts = useMemo(() => {
-    return {
-      total: 31,
-      yearClosed: 21,
-      withdrawn: 7,
-      other: 3,
-    };
-  }, []);
+    const byReason = Object.fromEntries(
+      ARCHIVE_REASON_OPTIONS.map((reason) => [reason, 0])
+    );
+
+    archivedStudents.forEach((student) => {
+      if (Object.prototype.hasOwnProperty.call(byReason, student.reason)) {
+        byReason[student.reason] += 1;
+      }
+    });
+
+    return { total: archivedStudents.length, byReason };
+  }, [archivedStudents]);
 
   const filteredArchivedStudents = useMemo(() => {
     const q = archivedSearch.trim().toLowerCase();
@@ -247,7 +431,7 @@ export default function ArchiveSuperadmin() {
   const handleResetFilters = () => {
     setDraftDept('All');
     setDraftYearLevel('All');
-    setDraftSchoolYear('2025–2026');
+    setDraftSchoolYear(defaultSchoolYear);
     setDraftReason('All');
     setActiveDropdown(null);
   };
@@ -261,16 +445,12 @@ export default function ArchiveSuperadmin() {
     setFilterSheetVisible(false);
   };
 
-  const mapReasonTag = (reasonText) => {
-    if (reasonText === 'School year closed') return 'Year closed';
-    if (reasonText === 'Withdrawn') return 'Withdrawn';
-    return 'Other';
-  };
+  const mapReasonTag = (reasonText) => reasonText;
 
   // --- SINGLE-STUDENT ARCHIVE HANDLERS ---
   const handleOpenSingleArchive = (student) => {
     setTargetStudent(student);
-    setSingleReason('School year closed');
+    setSingleReason('Inactive');
     setSingleReasonDropdownOpen(false);
     setSingleArchiveStep('sheet');
   };
@@ -281,26 +461,42 @@ export default function ArchiveSuperadmin() {
     setTargetStudent(null);
   };
 
-  const handleConfirmSingleArchive = () => {
-    if (!targetStudent) return;
+  const handleConfirmSingleArchive = async () => {
+    if (!targetStudent || isSubmitting) return;
 
-    setInactiveStudents((prev) =>
-      prev.filter((item) => item.id !== targetStudent.id)
-    );
-    setArchivedStudents((prev) => [
-      {
-        ...targetStudent,
-        archivedDate: 'Dec 9, 2026',
-        reason: singleReason,
-        reasonTag: mapReasonTag(singleReason),
-        archivedBy: 'Avery Morgan',
-        status: 'Archived',
-      },
-      ...prev,
-    ]);
+    setIsSubmitting(true);
+    try {
+      await archiveStudentAPI(targetStudent.id, singleReason);
+      setInactiveStudents((previous) =>
+        previous.filter((item) => item.id !== targetStudent.id)
+      );
+      setArchivedStudents((previous) => [
+        {
+          ...targetStudent,
+          archivedDate: new Date().toISOString(),
+          reason: singleReason,
+          reasonTag: mapReasonTag(singleReason),
+          archivedBy: '',
+          status: 'Archived',
+        },
+        ...previous,
+      ]);
+      setSingleReasonDropdownOpen(false);
+      setSingleArchiveStep('success');
 
-    setSingleReasonDropdownOpen(false);
-    setSingleArchiveStep('success');
+      try {
+        applyArchiveStudents(await fetchArchiveStudents());
+        setLoadError('');
+      } catch (error) {
+        setLoadError(
+          `Archived successfully, but failed to reload records: ${getArchiveErrorMessage(error)}`
+        );
+      }
+    } catch (error) {
+      Alert.alert('Archive failed', getArchiveErrorMessage(error));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleDoneSingleArchive = () => {
@@ -315,28 +511,39 @@ export default function ArchiveSuperadmin() {
     setBulkStep('setup');
   };
 
-  const handleConfirmBulkArchive = () => {
-    const targets = bulkEligibleStudents;
-    const count = targets.length;
-    setLastBulkCount(count);
+  const handleConfirmBulkArchive = async () => {
+    if (isSubmitting) return;
 
-    if (count > 0) {
-      const targetIds = new Set(targets.map((s) => s.id));
-      const moved = targets.map((s) => ({
-        ...s,
-        archivedDate: 'Dec 9, 2026',
+    setIsSubmitting(true);
+    try {
+      const response = await bulkArchiveStudentsAPI({
+        schoolYear: bulkSchoolYear,
         reason: bulkReason,
-        reasonTag: mapReasonTag(bulkReason),
-        archivedBy: 'Avery Morgan',
-        status: 'Archived',
-      }));
-      setArchivedStudents((prev) => [...moved, ...prev]);
-      setInactiveStudents((prev) =>
-        prev.filter((item) => !targetIds.has(item.id))
-      );
-    }
+      });
+      const responseData = response?.data ?? response;
+      const archivedCount =
+        responseData?.data?.archived_count ?? responseData?.archived_count;
 
-    setBulkStep('success');
+      if (typeof archivedCount !== 'number') {
+        throw new Error('Bulk archive response is missing archived_count.');
+      }
+
+      setLastBulkCount(archivedCount);
+      setBulkStep('success');
+
+      try {
+        applyArchiveStudents(await fetchArchiveStudents());
+        setLoadError('');
+      } catch (error) {
+        setLoadError(
+          `Archived successfully, but failed to reload records: ${getArchiveErrorMessage(error)}`
+        );
+      }
+    } catch (error) {
+      Alert.alert('Bulk archive failed', getArchiveErrorMessage(error));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleDoneBulkSuccess = () => {
@@ -355,27 +562,34 @@ export default function ArchiveSuperadmin() {
     setRestoreModalStep('confirm');
   };
 
-  const handleConfirmRestore = () => {
-    if (!selectedArchivedStudent) return;
+  const handleConfirmRestore = async () => {
+    if (!selectedArchivedStudent || isSubmitting) return;
 
-    setArchivedStudents((prev) =>
-      prev.filter((item) => item.id !== selectedArchivedStudent.id)
-    );
-    setInactiveStudents((prev) => [
-      {
-        id: selectedArchivedStudent.id,
-        name: selectedArchivedStudent.name,
-        studentNo: selectedArchivedStudent.studentNo,
-        dept: selectedArchivedStudent.dept,
-        yearLevel: selectedArchivedStudent.yearLevel || 'Year 1',
-        yearSection: selectedArchivedStudent.yearSection,
-        sy: selectedArchivedStudent.sy,
-        status: 'Inactive',
-      },
-      ...prev,
-    ]);
+    setIsSubmitting(true);
+    try {
+      await restoreStudentAPI(selectedArchivedStudent.id);
+      setArchivedStudents((previous) =>
+        previous.filter((item) => item.id !== selectedArchivedStudent.id)
+      );
+      setInactiveStudents((previous) => [
+        { ...selectedArchivedStudent, status: 'Inactive' },
+        ...previous,
+      ]);
+      setRestoreModalStep('success');
 
-    setRestoreModalStep('success');
+      try {
+        applyArchiveStudents(await fetchArchiveStudents());
+        setLoadError('');
+      } catch (error) {
+        setLoadError(
+          `Restored successfully, but failed to reload records: ${getArchiveErrorMessage(error)}`
+        );
+      }
+    } catch (error) {
+      Alert.alert('Restore failed', getArchiveErrorMessage(error));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleCloseRestoreModal = () => {
@@ -385,8 +599,6 @@ export default function ArchiveSuperadmin() {
 
   // Bulk archive setup + confirm screen
   if (bulkStep === 'setup' || bulkStep === 'confirm') {
-    const eligibleCount = bulkEligibleStudents.length;
-
     return (
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
         <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
@@ -428,7 +640,9 @@ export default function ArchiveSuperadmin() {
                 setReasonDropdownOpen(false);
               }}
             >
-              <Text style={styles.selectValue}>{bulkSchoolYear}</Text>
+              <Text style={styles.selectValue}>
+                {bulkSchoolYear || 'Select school year'}
+              </Text>
               <Ionicons name="chevron-down" size={18} color="#1D5CE5" />
             </TouchableOpacity>
 
@@ -459,6 +673,12 @@ export default function ArchiveSuperadmin() {
               </View>
             )}
 
+            {schoolYearError ? (
+              <Text style={{ color: '#B91C1C', fontSize: 12, marginTop: 8 }}>
+                Could not load the current school year: {schoolYearError}
+              </Text>
+            ) : null}
+
             <Text style={[styles.fieldLabel, { marginTop: 14 }]}>
               Archive reason
             </Text>
@@ -476,7 +696,7 @@ export default function ArchiveSuperadmin() {
 
             {reasonDropdownOpen && (
               <View style={styles.dropdownList}>
-                {archiveReasonOptions.map((rOpt) => (
+                {ARCHIVE_REASON_OPTIONS.map((rOpt) => (
                   <TouchableOpacity
                     key={rOpt}
                     style={[
@@ -504,11 +724,13 @@ export default function ArchiveSuperadmin() {
 
           <View style={styles.noticeCard}>
             <Text style={styles.noticeTitle}>
-              {eligibleCount} inactive students will be archived
+              Eligible inactive students will be archived
             </Text>
             <Text style={styles.noticeBody}>
-              This affects inactive students in {bulkSchoolYear} only. Active
-              students and records already archived are not affected.
+              {bulkSchoolYear
+                ? `This affects inactive students in ${bulkSchoolYear} only. `
+                : 'Select a school year to continue. '}
+              Active students and records already archived are not affected.
             </Text>
           </View>
         </ScrollView>
@@ -517,11 +739,10 @@ export default function ArchiveSuperadmin() {
           <TouchableOpacity
             style={styles.reviewPrimaryBtn}
             activeOpacity={0.85}
+            disabled={!bulkSchoolYear}
             onPress={() => setBulkStep('confirm')}
           >
-            <Text style={styles.reviewPrimaryBtnText}>
-              Review {eligibleCount} students
-            </Text>
+            <Text style={styles.reviewPrimaryBtnText}>Review archive</Text>
           </TouchableOpacity>
         </View>
 
@@ -535,11 +756,11 @@ export default function ArchiveSuperadmin() {
             <View style={styles.confirmCard}>
               <Text style={styles.confirmEyebrow}>CONFIRM ACTION</Text>
               <Text style={styles.confirmTitle}>
-                Archive {eligibleCount} inactive students?
+                Archive eligible inactive students?
               </Text>
               <Text style={styles.confirmSubtitle}>
-                This moves all {eligibleCount} eligible inactive records from
-                school year {bulkSchoolYear} to Archived.
+                This moves eligible inactive records from school year{' '}
+                {bulkSchoolYear} to Archived.
               </Text>
 
               <View style={styles.confirmReasonBox}>
@@ -550,10 +771,11 @@ export default function ArchiveSuperadmin() {
               <TouchableOpacity
                 style={styles.confirmArchiveBtn}
                 activeOpacity={0.85}
+                disabled={isSubmitting}
                 onPress={handleConfirmBulkArchive}
               >
                 <Text style={styles.confirmArchiveBtnText}>
-                  Archive {eligibleCount} students
+                  {isSubmitting ? 'Archiving...' : 'Archive students'}
                 </Text>
               </TouchableOpacity>
 
@@ -662,12 +884,58 @@ export default function ArchiveSuperadmin() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={['#2D63D8']}
+            tintColor="#2D63D8"
+          />
+        }
       >
         <Text style={styles.eyebrow}>STUDENT LIFECYCLE</Text>
         <Text style={styles.title}>Student Archive</Text>
         <Text style={styles.subtitle}>
           Review inactive students or restore archived records.
         </Text>
+
+        {loadError ? (
+          <View
+            style={[
+              styles.card,
+              {
+                marginTop: 16,
+                borderColor: '#FECACA',
+                backgroundColor: '#FEF2F2',
+              },
+            ]}
+          >
+            <Text style={{ color: '#B91C1C', fontSize: 13 }}>{loadError}</Text>
+          </View>
+        ) : null}
+
+        {schoolYearError ? (
+          <View
+            style={[
+              styles.card,
+              {
+                marginTop: 12,
+                borderColor: '#FECACA',
+                backgroundColor: '#FEF2F2',
+              },
+            ]}
+          >
+            <Text style={{ color: '#B91C1C', fontSize: 13 }}>
+              Could not load the current school year: {schoolYearError}
+            </Text>
+          </View>
+        ) : null}
+
+        {isLoading ? (
+          <View style={[styles.card, { marginTop: 16 }]}>
+            <Text style={styles.metaLine}>Loading archive records...</Text>
+          </View>
+        ) : null}
 
         {/* Segmented Toggle: Inactive | Archived */}
         <View style={styles.segmentRow}>
@@ -774,6 +1042,14 @@ export default function ArchiveSuperadmin() {
               </Text>
             </TouchableOpacity>
 
+            {!isLoading &&
+            !loadError &&
+            filteredInactiveStudents.length === 0 ? (
+              <View style={styles.card}>
+                <Text style={styles.metaLine}>No inactive students found.</Text>
+              </View>
+            ) : null}
+
             {filteredInactiveStudents.map((student) => (
               <View key={student.id} style={styles.studentCard}>
                 <View style={styles.studentTop}>
@@ -821,73 +1097,34 @@ export default function ArchiveSuperadmin() {
               </View>
 
               <View style={styles.reasonPillsRow}>
-                <TouchableOpacity
-                  style={[
-                    styles.reasonPill,
-                    appliedReason === 'Year closed' && styles.reasonPillActive,
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() =>
-                    setAppliedReason((prev) =>
-                      prev === 'Year closed' ? 'All' : 'Year closed'
-                    )
-                  }
-                >
-                  <Text
-                    style={[
-                      styles.reasonPillText,
-                      appliedReason === 'Year closed' &&
-                        styles.reasonPillTextActive,
-                    ]}
-                  >
-                    {reasonCounts.yearClosed} Year closed
-                  </Text>
-                </TouchableOpacity>
+                {ARCHIVE_REASON_OPTIONS.map((reason) => {
+                  const isActive = appliedReason === reason;
 
-                <TouchableOpacity
-                  style={[
-                    styles.reasonPill,
-                    appliedReason === 'Withdrawn' && styles.reasonPillActive,
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() =>
-                    setAppliedReason((prev) =>
-                      prev === 'Withdrawn' ? 'All' : 'Withdrawn'
-                    )
-                  }
-                >
-                  <Text
-                    style={[
-                      styles.reasonPillText,
-                      appliedReason === 'Withdrawn' &&
-                        styles.reasonPillTextActive,
-                    ]}
-                  >
-                    {reasonCounts.withdrawn} Withdrawn
-                  </Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.reasonPill,
-                    appliedReason === 'Other' && styles.reasonPillActive,
-                  ]}
-                  activeOpacity={0.8}
-                  onPress={() =>
-                    setAppliedReason((prev) =>
-                      prev === 'Other' ? 'All' : 'Other'
-                    )
-                  }
-                >
-                  <Text
-                    style={[
-                      styles.reasonPillText,
-                      appliedReason === 'Other' && styles.reasonPillTextActive,
-                    ]}
-                  >
-                    {reasonCounts.other} Other
-                  </Text>
-                </TouchableOpacity>
+                  return (
+                    <TouchableOpacity
+                      key={reason}
+                      style={[
+                        styles.reasonPill,
+                        isActive && styles.reasonPillActive,
+                      ]}
+                      activeOpacity={0.8}
+                      onPress={() =>
+                        setAppliedReason((previous) =>
+                          previous === reason ? 'All' : reason
+                        )
+                      }
+                    >
+                      <Text
+                        style={[
+                          styles.reasonPillText,
+                          isActive && styles.reasonPillTextActive,
+                        ]}
+                      >
+                        {reasonCounts.byReason[reason]} {reason}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             </View>
 
@@ -912,6 +1149,14 @@ export default function ArchiveSuperadmin() {
                 <Ionicons name="filter-outline" size={16} color="#1D5CE5" />
               </TouchableOpacity>
             </View>
+
+            {!isLoading &&
+            !loadError &&
+            filteredArchivedStudents.length === 0 ? (
+              <View style={styles.card}>
+                <Text style={styles.metaLine}>No archived students found.</Text>
+              </View>
+            ) : null}
 
             {filteredArchivedStudents.map((student) => (
               <View key={student.id} style={styles.studentCard}>
@@ -1097,7 +1342,7 @@ export default function ArchiveSuperadmin() {
 
                 {singleReasonDropdownOpen && (
                   <View style={styles.dropdownList}>
-                    {archiveReasonOptions.map((rOpt) => (
+                    {ARCHIVE_REASON_OPTIONS.map((rOpt) => (
                       <TouchableOpacity
                         key={rOpt}
                         style={[
@@ -1124,7 +1369,7 @@ export default function ArchiveSuperadmin() {
                 )}
 
                 <View style={styles.singleReasonChipsRow}>
-                  {archiveReasonOptions.map((rOpt) => {
+                  {ARCHIVE_REASON_OPTIONS.map((rOpt) => {
                     const isSelected = singleReason === rOpt;
                     return (
                       <TouchableOpacity
@@ -1192,10 +1437,11 @@ export default function ArchiveSuperadmin() {
                 <TouchableOpacity
                   style={styles.confirmArchiveBtn}
                   activeOpacity={0.85}
+                  disabled={isSubmitting}
                   onPress={handleConfirmSingleArchive}
                 >
                   <Text style={styles.confirmArchiveBtnText}>
-                    Archive student
+                    {isSubmitting ? 'Archiving...' : 'Archive student'}
                   </Text>
                 </TouchableOpacity>
 
@@ -1362,7 +1608,7 @@ export default function ArchiveSuperadmin() {
                 </TouchableOpacity>
                 {activeDropdown === 'reason' && (
                   <View style={styles.dropdownList}>
-                    {['All', 'Year closed', 'Withdrawn', 'Other'].map((opt) => (
+                    {['All', ...ARCHIVE_REASON_OPTIONS].map((opt) => (
                       <TouchableOpacity
                         key={opt}
                         style={[
@@ -1439,10 +1685,11 @@ export default function ArchiveSuperadmin() {
                 <TouchableOpacity
                   style={styles.confirmArchiveBtn}
                   activeOpacity={0.85}
+                  disabled={isSubmitting}
                   onPress={handleConfirmRestore}
                 >
                   <Text style={styles.confirmArchiveBtnText}>
-                    Restore student
+                    {isSubmitting ? 'Restoring...' : 'Restore student'}
                   </Text>
                 </TouchableOpacity>
 

@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,11 +14,75 @@ import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
 import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
+import axiosInstance from '../../../helpers/axiosInstance';
+
+function extractFileMeta(picked) {
+  if (!picked) return { name: '', uri: '', mimeType: 'text/csv' };
+  if (typeof picked === 'string') {
+    return { name: picked, uri: '', mimeType: 'text/csv' };
+  }
+  return {
+    name: picked.name || picked.fileName || 'program_chairs.csv',
+    uri: picked.uri || '',
+    mimeType: picked.mimeType || 'text/csv',
+  };
+}
 
 export default function SuperAdminProgramChairImport() {
   const [templateOpen, setTemplateOpen] = useState(false);
   const [filePickerOpen, setFilePickerOpen] = useState(false);
-  const [selectedFile, setSelectedFile] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+
+  const fileMeta = extractFileMeta(selectedFile);
+
+  const handleImportCsv = async () => {
+    if (!fileMeta.name || uploading) return;
+
+    if (!fileMeta.uri) {
+      Alert.alert(
+        'File URI Missing',
+        'Ang napiling file ay walang device file URI (mock selection lang). Ikonekta ang expo-document-picker sa CsvFilePickerSheet para maipadala ang aktwal na .csv file sa Laravel.',
+      );
+      return;
+    }
+
+    try {
+      setUploading(true);
+      const formData = new FormData();
+      formData.append('file', {
+        uri: fileMeta.uri,
+        name: fileMeta.name,
+        type: fileMeta.mimeType,
+      });
+
+      const res = await axiosInstance.post(
+        '/admin/program-chairs/import',
+        formData,
+        {
+          headers: {
+            'Content-Type': 'multipart/form-data',
+          },
+        },
+      );
+
+      Alert.alert(
+        'Import Complete',
+        res?.data?.message ||
+          `Na-upload at na-import na ang ${fileMeta.name}.`,
+      );
+      setSelectedFile(null);
+    } catch (err) {
+      Alert.alert(
+        'Import Failed',
+        err?.response?.data?.message ||
+          err?.message ||
+          'Hindi na-import ang CSV file.',
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
 
   return (
     <StudentWorkflowShell>
@@ -65,14 +131,14 @@ export default function SuperAdminProgramChairImport() {
             <Text style={styles.fileDescription}>
               Select a .csv file from your device.
             </Text>
-            {selectedFile ? (
+            {fileMeta.name ? (
               <View style={styles.selectedFile}>
                 <Ionicons
                   name="document-attach-outline"
                   size={17}
                   color={colors.activeText}
                 />
-                <Text style={styles.selectedFileText}>{selectedFile}</Text>
+                <Text style={styles.selectedFileText}>{fileMeta.name}</Text>
               </View>
             ) : null}
             <Pressable
@@ -82,6 +148,21 @@ export default function SuperAdminProgramChairImport() {
             >
               <Text style={styles.browseButtonText}>Browse files</Text>
             </Pressable>
+
+            {fileMeta.name ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={uploading}
+                onPress={handleImportCsv}
+                style={[styles.uploadButton, uploading && styles.disabledButton]}
+              >
+                {uploading ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Text style={styles.uploadButtonText}>Import CSV now</Text>
+                )}
+              </Pressable>
+            ) : null}
           </View>
         </ScrollView>
 
@@ -94,8 +175,8 @@ export default function SuperAdminProgramChairImport() {
         {filePickerOpen && (
           <CsvFilePickerSheet
             onClose={() => setFilePickerOpen(false)}
-            onSelect={(fileName) => {
-              setSelectedFile(fileName);
+            onSelect={(pickedFile) => {
+              setSelectedFile(pickedFile);
               setFilePickerOpen(false);
             }}
           />
@@ -225,6 +306,22 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   browseButtonText: {
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  uploadButton: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: colors.navy,
+    marginTop: 10,
+  },
+  disabledButton: {
+    opacity: 0.6,
+  },
+  uploadButtonText: {
     color: colors.white,
     fontSize: 14,
     fontWeight: '800',

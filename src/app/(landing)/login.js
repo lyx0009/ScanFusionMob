@@ -1,8 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FontAwesome } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { router } from 'expo-router';
+import { useMutation } from '@tanstack/react-query';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -13,14 +16,93 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { loginAPI } from './../../api/Login/login';
+
+const getDashboardRoute = (user) => {
+  const role = typeof user?.role === 'string' ? user.role.trim().toLowerCase() : '';
+  return role === 'student'
+    ? '/students/dashboard_student'
+    : '/superadmin/saDashboard';
+};
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [feedback, setFeedback] = useState('');
 
-  const handleSignInPress = () => {
-    router.replace('/superadmin/saDashboard');
+  const { mutateAsync: loginFunction, isPending } = useMutation({
+    mutationKey: ['login-api'],
+    mutationFn: (data) => loginAPI(data),
+    onSuccess: async (response) => {
+      try {
+        const token = response?.token ?? response?.data?.token;
+        const user = response?.user ?? response?.data?.user;
+
+        if (token) {
+          await AsyncStorage.setItem('token', token);
+        }
+        if (user) {
+          await AsyncStorage.setItem('user', JSON.stringify(user));
+        }
+
+        setFeedback('');
+        router.replace(getDashboardRoute(user));
+      } catch (error) {
+        console.error('Error saving session:', error);
+        setFeedback('Login success, pero may error sa pag-save ng session.');
+      }
+    },
+    onError: (error) => {
+      const message =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Invalid email or password.';
+      setFeedback(message);
+    },
+  });
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const checkToken = async () => {
+      try {
+        const token = await AsyncStorage.getItem('token');
+        const storedUser = await AsyncStorage.getItem('user');
+        if (token && isMounted) {
+          let user = null;
+          try {
+            user = storedUser ? JSON.parse(storedUser) : null;
+          } catch (error) {
+            console.error('Error reading saved user:', error);
+          }
+          router.replace(getDashboardRoute(user));
+        }
+      } catch (error) {
+        console.error('Error checking token:', error);
+      }
+    };
+
+    checkToken();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleSignInPress = async () => {
+    setFeedback('');
+    const trimmedEmail = email.trim();
+
+    if (!trimmedEmail || !password) {
+      setFeedback('Email and password are required.');
+      return;
+    }
+
+    try {
+      await loginFunction({ email: trimmedEmail, password });
+    } catch {
+      // Handled by onError
+    }
   };
 
   const handleGoogleSignInPress = () => {
@@ -55,6 +137,7 @@ export default function LoginScreen() {
                 autoCorrect={false}
                 returnKeyType="next"
                 textContentType="emailAddress"
+                editable={!isPending}
               />
             </View>
 
@@ -70,6 +153,8 @@ export default function LoginScreen() {
                 autoCapitalize="none"
                 returnKeyType="done"
                 textContentType="password"
+                editable={!isPending}
+                onSubmitEditing={handleSignInPress}
               />
             </View>
 
@@ -81,8 +166,12 @@ export default function LoginScreen() {
 
             <Pressable
               accessibilityRole="button"
+              disabled={isPending}
               onPress={handleGoogleSignInPress}
-              style={({ pressed }) => [styles.googleButton, pressed && styles.buttonPressed]}
+              style={({ pressed }) => [
+                styles.googleButton,
+                (pressed || isPending) && styles.buttonPressed,
+              ]}
             >
               <FontAwesome name="google" size={17} color="#4285F4" />
               <Text style={styles.googleButtonText}>Sign in with Google Account</Text>
@@ -90,11 +179,20 @@ export default function LoginScreen() {
 
             <Pressable
               accessibilityRole="button"
+              disabled={isPending}
               onPress={handleSignInPress}
-              style={({ pressed }) => [styles.signInButton, pressed && styles.buttonPressed]}
+              style={({ pressed }) => [
+                styles.signInButton,
+                (pressed || isPending) && styles.buttonPressed,
+              ]}
             >
-              <Text style={styles.signInText}>Sign In</Text>
+              {isPending ? (
+                <ActivityIndicator size="small" color="#172D66" />
+              ) : (
+                <Text style={styles.signInText}>Sign In</Text>
+              )}
             </Pressable>
+
             {feedback ? <Text style={styles.feedback}>{feedback}</Text> : null}
           </View>
         </ScrollView>

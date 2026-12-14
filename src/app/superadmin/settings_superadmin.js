@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   StyleSheet,
   Text,
   View,
   ScrollView,
+  RefreshControl,
+  TextInput,
   TouchableOpacity,
   StatusBar,
   Modal,
@@ -11,68 +13,278 @@ import {
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
+import {
+  getSettingsAPI,
+  getSettingsSummaryAPI,
+  updateAcademicDefaultsAPI,
+} from '../../api/Settings/settings_superadmin';
 
-const SCHOOL_YEAR_OPTIONS = ['2027–2028', '2026–2027', '2025–2026'];
 const SEMESTER_OPTIONS = ['1st Semester', '2nd Semester', 'Summer'];
+let cachedSettingsData = null;
+
+const normalizeSchoolYear = (value) =>
+  String(value ?? '').trim().replace(/[–—]/g, '-');
+
+const getSettingsErrorMessage = (error) => {
+  const validationErrors = error?.response?.data?.errors;
+  if (validationErrors) {
+    for (const messages of Object.values(validationErrors)) {
+      if (Array.isArray(messages) && messages[0]) {
+        return messages[0];
+      }
+    }
+  }
+
+  return (
+    error?.response?.data?.message ||
+    error?.message ||
+    'Failed to save academic defaults. Please try again.'
+  );
+};
 
 export default function SettingsSuperadmin() {
-  const [schoolYear, setSchoolYear] = useState('2026–2027');
-  const [semester, setSemester] = useState('1st Semester');
+  const initialSettings = cachedSettingsData;
+  const [schoolYear, setSchoolYear] = useState(
+    initialSettings?.default_school_year ??
+      initialSettings?.schoolYear ??
+      initialSettings?.school_year ??
+      '2026–2027'
+  );
+  const [semester, setSemester] = useState(
+    initialSettings?.default_semester ??
+      initialSettings?.semester ??
+      '1st Semester'
+  );
+  const [isLoading, setIsLoading] = useState(!initialSettings);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [loadError, setLoadError] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   // Edit School Year 3-step flow: null | 'edit' | 'confirm' | 'success'
   const [syFlowStep, setSyFlowStep] = useState(null);
   const [tempSchoolYear, setTempSchoolYear] = useState('2027–2028');
   const [tempSemester, setTempSemester] = useState('1st Semester');
-  const [syDropdownOpen, setSyDropdownOpen] = useState(false);
 
   // Edit Semester 3-step flow: null | 'edit' | 'confirm' | 'success'
   const [semFlowStep, setSemFlowStep] = useState(null);
   const [draftSemesterOnly, setDraftSemesterOnly] = useState('1st Semester');
 
-  const [summary] = useState({
-    departments: 6,
-    programChairs: 8,
-    activeInstructors: 42,
-    activeStudents: '1,284',
-    subjects: 86,
+  const [summary, setSummary] = useState(() => ({
+    departments: 0,
+    programChairs: 0,
+    activeInstructors: 0,
+    activeStudents: '0',
+    subjects: 0,
+    ...(initialSettings?.summary ?? {}),
+  }));
+  const [studentsBySchoolYear, setStudentsBySchoolYear] = useState(() => {
+    if (Array.isArray(initialSettings?.studentsBySchoolYear)) {
+      return initialSettings.studentsBySchoolYear;
+    }
+    if (Array.isArray(initialSettings?.students_by_school_year)) {
+      return initialSettings.students_by_school_year;
+    }
+    return [];
   });
 
-  const studentsBySchoolYear = [
-    { year: '2026–2027', total: '1,284', active: '1,284', inactive: '0' },
-    { year: '2025–2026', total: '18', active: '0', inactive: '18' },
-  ];
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadSettings = async () => {
+      if (!cachedSettingsData) {
+        setIsLoading(true);
+      }
+      setLoadError('');
+
+      try {
+        const [response, summaryResponse] = await Promise.all([
+          getSettingsAPI(),
+          getSettingsSummaryAPI(),
+        ]);
+        const responseData = response?.data ?? response;
+        const data = responseData?.data ?? responseData;
+        const summaryResponseData =
+          summaryResponse?.data ?? summaryResponse;
+        const summaryData =
+          summaryResponseData?.data ?? summaryResponseData;
+
+        if (!isMounted) {
+          return;
+        }
+
+        if (
+          !summaryData ||
+          typeof summaryData.departments !== 'number' ||
+          typeof summaryData.program_chairs !== 'number' ||
+          typeof summaryData.active_instructors !== 'number' ||
+          typeof summaryData.active_students !== 'number' ||
+          typeof summaryData.subjects !== 'number' ||
+          !Array.isArray(summaryData.students_by_school_year)
+        ) {
+          throw new Error('Settings summary response is missing expected fields.');
+        }
+
+        const currentSchoolYear =
+          data?.default_school_year ??
+          data?.schoolYear ??
+          data?.school_year;
+        if (currentSchoolYear) {
+          setSchoolYear(currentSchoolYear);
+        }
+        const currentSemester = data?.default_semester ?? data?.semester;
+        if (currentSemester) {
+          setSemester(currentSemester);
+        }
+
+        const loadedSummary = {
+          departments: summaryData.departments,
+          programChairs: summaryData.program_chairs,
+          activeInstructors: summaryData.active_instructors,
+          activeStudents: summaryData.active_students,
+          subjects: summaryData.subjects,
+        };
+        const loadedStudentsBySchoolYear =
+          summaryData.students_by_school_year.map((record) => ({
+            year: record.school_year,
+            total: record.count,
+            active: record.active ?? '—',
+            inactive: record.inactive ?? '—',
+          }));
+
+        setSummary(loadedSummary);
+        setStudentsBySchoolYear(loadedStudentsBySchoolYear);
+        cachedSettingsData = {
+          ...data,
+          summary: loadedSummary,
+          studentsBySchoolYear: loadedStudentsBySchoolYear,
+        };
+      } catch (error) {
+        if (!isMounted) {
+          return;
+        }
+        setLoadError(
+          error?.message || 'Failed to load settings. Please try again.'
+        );
+      } finally {
+        if (isMounted) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    };
+
+    loadSettings();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [refreshKey]);
+
+  const handleRefresh = () => {
+    setIsRefreshing(true);
+    setRefreshKey((key) => key + 1);
+  };
 
   const handleOpenEditSchoolYear = () => {
-    const nextYear =
-      SCHOOL_YEAR_OPTIONS.find((sy) => sy !== schoolYear) || schoolYear;
-    setTempSchoolYear(nextYear);
+    setSaveError('');
+    setTempSchoolYear(schoolYear);
     setTempSemester(semester);
-    setSyDropdownOpen(false);
     setSemFlowStep(null);
     setSyFlowStep('edit');
   };
 
-  const handleConfirmSchoolYearChange = () => {
-    setSchoolYear(tempSchoolYear);
-    setSemester(tempSemester);
-    setSyFlowStep('success');
+  const handleConfirmSchoolYearChange = async () => {
+    if (isSaving) {
+      return;
+    }
+
+    const updatedSchoolYear = normalizeSchoolYear(tempSchoolYear);
+    const schoolYearChanged =
+      updatedSchoolYear !== normalizeSchoolYear(schoolYear);
+
+    setIsSaving(true);
+    setSaveError('');
+
+    try {
+      const response = await updateAcademicDefaultsAPI({
+        default_school_year: updatedSchoolYear,
+        default_semester: tempSemester,
+        confirm_school_year_change: schoolYearChanged,
+      });
+      const responseData = response?.data ?? response;
+      const data = responseData?.data ?? responseData;
+      const savedSchoolYear =
+        data?.default_school_year ?? updatedSchoolYear;
+      const savedSemester = data?.default_semester ?? tempSemester;
+
+      setSchoolYear(savedSchoolYear);
+      setSemester(savedSemester);
+      cachedSettingsData = {
+        ...(cachedSettingsData ?? {}),
+        ...data,
+        default_school_year: savedSchoolYear,
+        default_semester: savedSemester,
+        schoolYear: savedSchoolYear,
+        semester: savedSemester,
+      };
+      setSyFlowStep('success');
+    } catch (error) {
+      console.error('Failed to update academic defaults:', error?.message);
+      setSaveError(getSettingsErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleDoneSchoolYearFlow = () => {
     setSyFlowStep(null);
-    setSyDropdownOpen(false);
   };
 
   const handleOpenEditSemester = () => {
+    setSaveError('');
     setDraftSemesterOnly(semester);
     setSyFlowStep(null);
-    setSyDropdownOpen(false);
     setSemFlowStep('edit');
   };
 
-  const handleConfirmSemesterChange = () => {
-    setSemester(draftSemesterOnly);
-    setSemFlowStep('success');
+  const handleConfirmSemesterChange = async () => {
+    if (isSaving) {
+      return;
+    }
+
+    setIsSaving(true);
+    setSaveError('');
+
+    try {
+      const response = await updateAcademicDefaultsAPI({
+        default_school_year: normalizeSchoolYear(schoolYear),
+        default_semester: draftSemesterOnly,
+      });
+      const responseData = response?.data ?? response;
+      const data = responseData?.data ?? responseData;
+      const savedSchoolYear =
+        data?.default_school_year ?? normalizeSchoolYear(schoolYear);
+      const savedSemester = data?.default_semester ?? draftSemesterOnly;
+
+      setSchoolYear(savedSchoolYear);
+      setSemester(savedSemester);
+      cachedSettingsData = {
+        ...(cachedSettingsData ?? {}),
+        ...data,
+        default_school_year: savedSchoolYear,
+        default_semester: savedSemester,
+        schoolYear: savedSchoolYear,
+        semester: savedSemester,
+      };
+      setSemFlowStep('success');
+    } catch (error) {
+      console.error('Failed to update academic defaults:', error?.message);
+      setSaveError(getSettingsErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const handleDoneSemesterFlow = () => {
@@ -90,7 +302,6 @@ export default function SettingsSuperadmin() {
             style={styles.backBtn}
             activeOpacity={0.75}
             onPress={() => {
-              setSyDropdownOpen(false);
               setSyFlowStep(null);
             }}
           >
@@ -115,45 +326,16 @@ export default function SettingsSuperadmin() {
 
           <View style={styles.editCard}>
             <Text style={styles.fieldLabel}>Default School Year</Text>
-            <TouchableOpacity
-              style={styles.selectBox}
-              activeOpacity={0.8}
-              onPress={() => setSyDropdownOpen((prev) => !prev)}
-            >
-              <Text style={styles.selectValue}>{tempSchoolYear}</Text>
-              <Ionicons name="chevron-down" size={18} color="#1D5CE5" />
-            </TouchableOpacity>
-
-            {syDropdownOpen && (
-              <View style={styles.dropdownList}>
-                {SCHOOL_YEAR_OPTIONS.map((syOpt) => {
-                  const isSelected = tempSchoolYear === syOpt;
-                  return (
-                    <TouchableOpacity
-                      key={syOpt}
-                      style={[
-                        styles.dropdownItem,
-                        isSelected && styles.dropdownItemActive,
-                      ]}
-                      activeOpacity={0.75}
-                      onPress={() => {
-                        setTempSchoolYear(syOpt);
-                        setSyDropdownOpen(false);
-                      }}
-                    >
-                      <Text
-                        style={[
-                          styles.dropdownItemText,
-                          isSelected && styles.dropdownItemTextActive,
-                        ]}
-                      >
-                        {syOpt}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-            )}
+            <TextInput
+              style={styles.schoolYearInput}
+              value={tempSchoolYear}
+              onChangeText={setTempSchoolYear}
+              placeholder="e.g. 2027-2028"
+              placeholderTextColor="#94A3B8"
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="done"
+            />
 
             <Text style={[styles.fieldLabel, { marginTop: 18 }]}>
               Default Semester
@@ -208,10 +390,7 @@ export default function SettingsSuperadmin() {
           <TouchableOpacity
             style={styles.stickyPrimaryBtn}
             activeOpacity={0.85}
-            onPress={() => {
-              setSyDropdownOpen(false);
-              setSyFlowStep('confirm');
-            }}
+            onPress={() => setSyFlowStep('confirm')}
           >
             <Text style={styles.primaryBtnText}>Confirm school-year change</Text>
           </TouchableOpacity>
@@ -244,18 +423,28 @@ export default function SettingsSuperadmin() {
                 </Text>
               </View>
 
+              {saveError ? (
+                <View style={styles.errorCard}>
+                  <Text style={styles.errorText}>{saveError}</Text>
+                </View>
+              ) : null}
+
               <TouchableOpacity
                 style={styles.confirmPrimaryBtn}
                 activeOpacity={0.85}
                 onPress={handleConfirmSchoolYearChange}
+                disabled={isSaving}
               >
-                <Text style={styles.primaryBtnText}>Change school year</Text>
+                <Text style={styles.primaryBtnText}>
+                  {isSaving ? 'Saving...' : 'Change school year'}
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={styles.confirmCancelBtn}
                 activeOpacity={0.8}
                 onPress={() => setSyFlowStep('edit')}
+                disabled={isSaving}
               >
                 <Text style={styles.confirmCancelBtnText}>Cancel</Text>
               </TouchableOpacity>
@@ -423,18 +612,28 @@ export default function SettingsSuperadmin() {
                 The default semester will change for every department.
               </Text>
 
+              {saveError ? (
+                <View style={styles.errorCard}>
+                  <Text style={styles.errorText}>{saveError}</Text>
+                </View>
+              ) : null}
+
               <TouchableOpacity
                 style={styles.confirmPrimaryBtn}
                 activeOpacity={0.85}
                 onPress={handleConfirmSemesterChange}
+                disabled={isSaving}
               >
-                <Text style={styles.primaryBtnText}>Change semester</Text>
+                <Text style={styles.primaryBtnText}>
+                  {isSaving ? 'Saving...' : 'Change semester'}
+                </Text>
               </TouchableOpacity>
 
               <TouchableOpacity
                 style={styles.confirmCancelBtn}
                 activeOpacity={0.8}
                 onPress={() => setSemFlowStep('edit')}
+                disabled={isSaving}
               >
                 <Text style={styles.confirmCancelBtnText}>Cancel</Text>
               </TouchableOpacity>
@@ -530,12 +729,32 @@ export default function SettingsSuperadmin() {
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={handleRefresh}
+            colors={['#2D63D8']}
+            tintColor="#2D63D8"
+          />
+        }
       >
         <Text style={styles.eyebrow}>SYSTEM CONFIGURATION</Text>
         <Text style={styles.title}>Settings</Text>
         <Text style={styles.subtitle}>
           Manage the academic defaults for all departments.
         </Text>
+
+        {isLoading ? (
+          <View style={styles.card}>
+            <Text style={styles.statusText}>Loading settings...</Text>
+          </View>
+        ) : null}
+
+        {loadError ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>{loadError}</Text>
+          </View>
+        ) : null}
 
         {/* Academic Defaults Card */}
         <View style={styles.card}>
@@ -611,38 +830,44 @@ export default function SettingsSuperadmin() {
         </View>
 
         <Text style={styles.schoolYearSectionTitle}>Students by School Year</Text>
-        {studentsBySchoolYear.map((schoolYearSummary) => {
-          const isCurrentYear = schoolYearSummary.year === schoolYear;
+        {studentsBySchoolYear.length === 0 && !isLoading ? (
+          <View style={styles.schoolYearCard}>
+            <Text style={styles.statusText}>No school year records found.</Text>
+          </View>
+        ) : (
+          studentsBySchoolYear.map((schoolYearSummary) => {
+            const isCurrentYear = schoolYearSummary.year === schoolYear;
 
-          return (
-            <View style={styles.schoolYearCard} key={schoolYearSummary.year}>
-              <View style={styles.schoolYearCardHeader}>
-                <Text style={styles.schoolYearName}>
-                  {schoolYearSummary.year}
-                </Text>
-                <View
-                  style={[
-                    styles.schoolYearBadge,
-                    !isCurrentYear && styles.previousYearBadge,
-                  ]}
-                >
-                  <Text
+            return (
+              <View style={styles.schoolYearCard} key={schoolYearSummary.year}>
+                <View style={styles.schoolYearCardHeader}>
+                  <Text style={styles.schoolYearName}>
+                    {schoolYearSummary.year}
+                  </Text>
+                  <View
                     style={[
-                      styles.schoolYearBadgeText,
-                      !isCurrentYear && styles.previousYearBadgeText,
+                      styles.schoolYearBadge,
+                      !isCurrentYear && styles.previousYearBadge,
                     ]}
                   >
-                    {isCurrentYear ? 'Current year' : 'Previous year'}
-                  </Text>
+                    <Text
+                      style={[
+                        styles.schoolYearBadgeText,
+                        !isCurrentYear && styles.previousYearBadgeText,
+                      ]}
+                    >
+                      {isCurrentYear ? 'Current year' : 'Previous year'}
+                    </Text>
+                  </View>
                 </View>
+                <Text style={styles.schoolYearStats}>
+                  {schoolYearSummary.total} total · {schoolYearSummary.active} active ·{' '}
+                  {schoolYearSummary.inactive} inactive
+                </Text>
               </View>
-              <Text style={styles.schoolYearStats}>
-                {schoolYearSummary.total} total · {schoolYearSummary.active} active ·{' '}
-                {schoolYearSummary.inactive} inactive
-              </Text>
-            </View>
-          );
-        })}
+            );
+          })
+        )}
       </ScrollView>
 
       {/* Bottom Navigation */}
@@ -806,6 +1031,25 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
+  errorCard: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 14,
+    padding: 14,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  errorText: {
+    fontSize: 13.5,
+    fontWeight: '600',
+    color: '#B91C1C',
+    lineHeight: 19,
+  },
+  statusText: {
+    fontSize: 14,
+    color: '#64748B',
+    lineHeight: 20,
+  },
   editCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
@@ -825,18 +1069,13 @@ const styles = StyleSheet.create({
     color: '#0F172A',
     marginBottom: 8,
   },
-  selectBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+  schoolYearInput: {
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
     borderColor: '#CBD5E1',
     borderRadius: 12,
     paddingHorizontal: 14,
     height: 48,
-  },
-  selectValue: {
     fontSize: 15,
     fontWeight: '500',
     color: '#0F172A',
@@ -854,31 +1093,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '600',
     color: '#475569',
-  },
-  dropdownList: {
-    marginTop: 6,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    overflow: 'hidden',
-  },
-  dropdownItem: {
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  dropdownItemActive: {
-    backgroundColor: '#EFF6FF',
-  },
-  dropdownItemText: {
-    fontSize: 14,
-    color: '#334155',
-  },
-  dropdownItemTextActive: {
-    fontWeight: '700',
-    color: '#1D5CE5',
   },
   radioGroup: {
     gap: 10,
@@ -1076,7 +1290,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingVertical: 13,
     alignItems: 'center',
-    marginTop: 16,
+    marginTop: 14,
   },
   primaryBtnText: {
     color: '#FFFFFF',
@@ -1084,57 +1298,59 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   secondaryBtn: {
-    backgroundColor: '#EEF3FA',
+    backgroundColor: '#F1F5F9',
     borderRadius: 12,
-    paddingVertical: 12,
+    paddingVertical: 13,
     alignItems: 'center',
     marginTop: 10,
   },
   secondaryBtnText: {
-    color: '#1D5CE5',
+    color: '#0F172A',
     fontSize: 14.5,
     fontWeight: '700',
   },
   noticeCard: {
-    backgroundColor: '#FBF0CF',
+    backgroundColor: '#EFF6FF',
     borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    padding: 14,
     marginBottom: 14,
     borderWidth: 1,
-    borderColor: '#F2DDA0',
+    borderColor: '#BFDBFE',
   },
   noticeTitle: {
-    fontSize: 12,
+    fontSize: 13.5,
     fontWeight: '700',
-    color: '#764E08',
-    marginBottom: 2,
+    color: '#1E3A8A',
+    marginBottom: 3,
   },
   noticeBody: {
-    fontSize: 11,
-    color: '#82580D',
-    lineHeight: 14,
+    fontSize: 12.5,
+    color: '#1E40AF',
+    lineHeight: 18,
   },
   summaryItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 6,
+    paddingVertical: 7,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
   lastSummaryItem: {
-    marginBottom: 0,
+    borderBottomWidth: 0,
   },
   schoolYearSectionTitle: {
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '700',
     color: '#0F172A',
+    marginTop: 10,
     marginBottom: 10,
   },
   schoolYearCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 14,
-    padding: 12,
-    marginBottom: 12,
+    padding: 14,
+    marginBottom: 10,
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
@@ -1142,49 +1358,47 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    marginBottom: 6,
   },
   schoolYearName: {
-    flex: 1,
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '700',
     color: '#0F172A',
   },
   schoolYearBadge: {
-    backgroundColor: '#EFF6FF',
-    borderRadius: 999,
-    paddingHorizontal: 9,
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 10,
     paddingVertical: 4,
-    marginLeft: 8,
-  },
-  schoolYearBadgeText: {
-    color: '#1D5CE5',
-    fontSize: 9,
-    fontWeight: '700',
+    borderRadius: 999,
   },
   previousYearBadge: {
     backgroundColor: '#F1F5F9',
   },
+  schoolYearBadgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#15803D',
+  },
   previousYearBadgeText: {
-    color: '#64748B',
+    color: '#475569',
   },
   schoolYearStats: {
-    color: '#64748B',
-    fontSize: 11,
-    marginTop: 4,
+    fontSize: 13,
+    color: '#475569',
   },
   bottomBar: {
     flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
     backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
     paddingVertical: 8,
-    paddingHorizontal: 10,
   },
   tabItem: {
-    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    gap: 2,
   },
   activePill: {
     backgroundColor: '#EFF6FF',
@@ -1194,12 +1408,12 @@ const styles = StyleSheet.create({
   },
   tabText: {
     fontSize: 11,
-    color: '#64748B',
     fontWeight: '600',
+    color: '#64748B',
   },
   activeTabText: {
-    color: '#1D5CE5',
-    fontWeight: '700',
     fontSize: 11,
+    fontWeight: '700',
+    color: '#1D5CE5',
   },
 });
