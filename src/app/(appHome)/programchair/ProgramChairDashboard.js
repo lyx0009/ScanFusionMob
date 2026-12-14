@@ -1,8 +1,20 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { logoutAPI } from '../../../api/Login/login';
+import axiosInstance from '../../../helpers/axiosInstance';
 
 const colors = {
   background: '#F1F4F9',
@@ -12,6 +24,13 @@ const colors = {
   blue: '#2D63D8',
   border: '#E1E7EF',
   white: '#FFFFFF',
+};
+
+const defaultSummary = {
+  departmentName: 'Information Technology',
+  semesterLabel: '1st semester · AY 2026–2027',
+  activeStudents: 248,
+  subjectsCount: 12,
 };
 
 const workspaceItems = [
@@ -42,10 +61,52 @@ const navigationItems = [
   { label: 'Archive', icon: 'archive-outline', route: '/programchair/PcArchive' },
 ];
 
-function MetricCard({ value, label }) {
+function normalizeDashboardPayload(payload) {
+  const data = payload?.data ?? payload ?? {};
+  const dept = data?.department && typeof data.department === 'object' ? data.department : {};
+
+  const activeStudents =
+    data?.active_students_count ??
+    data?.activeStudents ??
+    data?.students_count ??
+    dept?.students_count ??
+    defaultSummary.activeStudents;
+
+  const subjectsCount =
+    data?.subjects_count ??
+    data?.subjectsCount ??
+    dept?.subjects_count ??
+    defaultSummary.subjectsCount;
+
+  const departmentName =
+    (typeof data?.department === 'string' ? data.department : null) ??
+    dept?.name ??
+    dept?.department_name ??
+    data?.department_name ??
+    defaultSummary.departmentName;
+
+  const semesterLabel =
+    data?.semester_label ??
+    data?.semesterLabel ??
+    data?.academic_term ??
+    defaultSummary.semesterLabel;
+
+  return {
+    departmentName,
+    semesterLabel,
+    activeStudents: String(activeStudents),
+    subjectsCount: String(subjectsCount),
+  };
+}
+
+function MetricCard({ value, label, loading }) {
   return (
     <View style={styles.metricCard}>
-      <Text style={styles.metricValue}>{value}</Text>
+      {loading ? (
+        <ActivityIndicator size="small" color={colors.blue} />
+      ) : (
+        <Text style={styles.metricValue}>{value}</Text>
+      )}
       <Text style={styles.metricLabel}>{label}</Text>
     </View>
   );
@@ -97,7 +158,57 @@ function NavigationItem({ item }) {
 }
 
 export default function ProgramChairDashboard() {
+  const [summary, setSummary] = useState({
+    ...defaultSummary,
+    activeStudents: String(defaultSummary.activeStudents),
+    subjectsCount: String(defaultSummary.subjectsCount),
+  });
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
   const [logoutVisible, setLogoutVisible] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const loadDashboard = useCallback(async (isRefresh = false) => {
+    if (isRefresh) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    setErrorMessage('');
+
+    try {
+      const response = await axiosInstance.get('/programchair/dashboard');
+      setSummary(normalizeDashboardPayload(response.data));
+    } catch (error) {
+      const serverMessage =
+        error?.response?.data?.message ||
+        error?.message ||
+        'Could not sync department metrics from the server.';
+      setErrorMessage(serverMessage);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadDashboard(false);
+  }, [loadDashboard]);
+
+  const handleSignOut = async () => {
+    setLoggingOut(true);
+    try {
+      await logoutAPI();
+    } catch {
+      // Proceed with local session cleanup even if the token was already invalid/expired.
+    } finally {
+      await AsyncStorage.multiRemove(['token', 'auth_token', 'user']);
+      setLoggingOut(false);
+      setLogoutVisible(false);
+      router.replace('/(landing)/login');
+    }
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -106,6 +217,13 @@ export default function ProgramChairDashboard() {
           style={styles.scrollView}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadDashboard(true)}
+              tintColor={colors.blue}
+            />
+          }
         >
           <View style={styles.header}>
             <Text style={styles.brand}>ScanFusion</Text>
@@ -124,13 +242,27 @@ export default function ProgramChairDashboard() {
             <Text style={styles.departmentHeading}>
               Your department,{'\n'}at a glance.
             </Text>
-            <Text style={styles.departmentName}>Information Technology</Text>
-            <Text style={styles.semester}>1st semester · AY 2026–2027</Text>
+            <Text style={styles.departmentName}>{summary.departmentName}</Text>
+            <Text style={styles.semester}>{summary.semesterLabel}</Text>
           </View>
 
+          {errorMessage ? (
+            <View style={styles.noticeBanner}>
+              <Text style={styles.noticeText}>Showing cached summary: {errorMessage}</Text>
+            </View>
+          ) : null}
+
           <View style={styles.metricsRow}>
-            <MetricCard value="248" label="Active students" />
-            <MetricCard value="12" label="Subjects" />
+            <MetricCard
+              value={summary.activeStudents}
+              label="Active students"
+              loading={loading && !refreshing}
+            />
+            <MetricCard
+              value={summary.subjectsCount}
+              label="Subjects"
+              loading={loading && !refreshing}
+            />
           </View>
 
           <Text style={styles.sectionTitle}>Department workspace</Text>
@@ -157,7 +289,7 @@ export default function ProgramChairDashboard() {
       <Modal
         animationType="fade"
         navigationBarTranslucent
-        onRequestClose={() => setLogoutVisible(false)}
+        onRequestClose={() => !loggingOut && setLogoutVisible(false)}
         statusBarTranslucent
         transparent
         visible={logoutVisible}
@@ -166,7 +298,7 @@ export default function ProgramChairDashboard() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Dismiss sign out confirmation"
-            onPress={() => setLogoutVisible(false)}
+            onPress={() => !loggingOut && setLogoutVisible(false)}
             style={StyleSheet.absoluteFill}
           />
           <View style={styles.dialog}>
@@ -180,13 +312,19 @@ export default function ProgramChairDashboard() {
             </Text>
             <Pressable
               accessibilityRole="button"
-              onPress={() => setLogoutVisible(false)}
+              disabled={loggingOut}
+              onPress={handleSignOut}
               style={({ pressed }) => [styles.signOutButton, pressed && styles.buttonPressed]}
             >
-              <Text style={styles.signOutButtonText}>Sign out</Text>
+              {loggingOut ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <Text style={styles.signOutButtonText}>Sign out</Text>
+              )}
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              disabled={loggingOut}
               onPress={() => setLogoutVisible(false)}
               style={({ pressed }) => [styles.cancelButton, pressed && styles.buttonPressed]}
             >
@@ -271,6 +409,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 17,
     marginTop: 10,
+  },
+  noticeBanner: {
+    marginTop: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: '#E8F0FF',
+  },
+  noticeText: {
+    color: colors.navy,
+    fontSize: 12,
+    lineHeight: 17,
   },
   metricsRow: {
     flexDirection: 'row',

@@ -1,8 +1,28 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { studentTheme as colors } from './StudentWorkflowShell';
 
-export default function InstructorActionDialog({ action, onConfirm, onCancel }) {
+export default function InstructorActionDialog({
+  action,
+  instructor,
+  onConfirm,
+  onCancel,
+  busy = false,
+}) {
   const isDelete = action === 'delete';
+  const isReactivate = action === 'reactivate';
+  const name = instructor?.name || 'this instructor';
+
+  const title = isDelete
+    ? 'Delete this instructor?'
+    : isReactivate
+      ? 'Reactivate this instructor?'
+      : 'Deactivate this instructor?';
+
+  const description = isDelete
+    ? `${name} will be permanently removed. This cannot be undone.`
+    : isReactivate
+      ? `${name} will be able to sign in and be assigned again.`
+      : `${name} will be marked Inactive. You can reactivate the record later.`;
 
   return (
     <Modal
@@ -24,30 +44,34 @@ export default function InstructorActionDialog({ action, onConfirm, onCancel }) 
           <Text style={[styles.eyebrow, isDelete && styles.deleteEyebrow]}>
             {isDelete ? 'DESTRUCTIVE ACTION' : 'CONFIRM ACTION'}
           </Text>
-          <Text style={styles.title}>
-            {isDelete ? 'Delete this record?' : 'Deactivate this record?'}
-          </Text>
-          <Text style={styles.description}>
-            {isDelete
-              ? 'Check what depends on this record before removing it. This action is permanent.'
-              : 'This changes the record status to Inactive. You can reactivate the record later.'}
-          </Text>
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.description}>{description}</Text>
           {isDelete && (
             <View style={styles.warning}>
               <Text style={styles.warningTitle}>Check dependencies</Text>
               <Text style={styles.warningText}>
-                Students or subjects may rely on a section configuration.
+                An instructor still assigned to subjects cannot be deleted until
+                those assignments are moved.
               </Text>
             </View>
           )}
           <Pressable
             accessibilityRole="button"
+            disabled={busy}
             onPress={onConfirm}
-            style={[styles.confirmButton, isDelete && styles.deleteButton]}
+            style={[
+              styles.confirmButton,
+              isDelete && styles.deleteButton,
+              busy && styles.disabledButton,
+            ]}
           >
-            <Text style={styles.confirmButtonText}>
-              {isDelete ? 'Delete record' : 'Deactivate'}
-            </Text>
+            {busy ? (
+              <ActivityIndicator size="small" color={colors.white} />
+            ) : (
+              <Text style={styles.confirmButtonText}>
+                {isDelete ? 'Delete instructor' : isReactivate ? 'Reactivate' : 'Deactivate'}
+              </Text>
+            )}
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -129,6 +153,9 @@ const styles = StyleSheet.create({
   },
   deleteButton: {
     backgroundColor: '#B91F35',
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
   confirmButtonText: {
     color: colors.white,

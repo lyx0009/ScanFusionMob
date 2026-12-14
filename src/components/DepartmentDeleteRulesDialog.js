@@ -1,7 +1,32 @@
-import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { studentTheme as colors } from './StudentWorkflowShell';
 
-export default function DepartmentDeleteRulesDialog({ department, onClose }) {
+function linkedSummary(department) {
+  const parts = [];
+  if (Number(department?.students) > 0) {
+    parts.push(`${department.students} students`);
+  }
+  if (Number(department?.instructors) > 0) {
+    parts.push(`${department.instructors} instructors`);
+  }
+  if (Number(department?.programChairs) > 0) {
+    parts.push(`${department.programChairs} program chairs`);
+  }
+  if (Number(department?.sections) > 0) {
+    parts.push(`${department.sections} sections`);
+  }
+  return parts.length ? parts.join(', ') : 'linked records';
+}
+
+export default function DepartmentDeleteRulesDialog({
+  department,
+  onClose,
+  onCancel,
+  onConfirm,
+  deleting = false,
+}) {
+  const canDelete = typeof onConfirm === 'function';
+
   return (
     <Modal
       animationType="fade"
@@ -22,29 +47,49 @@ export default function DepartmentDeleteRulesDialog({ department, onClose }) {
           <Text style={styles.eyebrow}>CONFIRM ACTION</Text>
           <Text style={styles.title}>Department can’t be deleted</Text>
           <Text style={styles.description}>
-            {department.name} ({department.code}) still has linked records.
+            {department.name} ({department.code}) still has {linkedSummary(department)}.
           </Text>
           <View style={styles.warning}>
             <Text style={styles.warningTitle}>Resolve linked records first</Text>
             <Text style={styles.warningText}>
-              Move or remove linked students, instructors, and subjects before deleting this
-              department.
+              Reassign or remove the students, instructors, and program chairs
+              linked to this department before deleting it. The server rejects
+              deleting a department that is still in use.
             </Text>
           </View>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onClose}
-            style={styles.confirmButton}
-          >
-            <Text style={styles.confirmButtonText}>Got it</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onClose}
-            style={styles.cancelButton}
-          >
-            <Text style={styles.cancelButtonText}>Cancel</Text>
-          </Pressable>
+
+          {canDelete ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                disabled={deleting}
+                onPress={onConfirm}
+                style={[styles.dangerButton, deleting && styles.disabledButton]}
+              >
+                {deleting ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Text style={styles.dangerButtonText}>Try deleting anyway</Text>
+                )}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={deleting}
+                onPress={onCancel || onClose}
+                style={styles.cancelButton}
+              >
+                <Text style={styles.cancelButtonText}>Keep department</Text>
+              </Pressable>
+            </>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onClose}
+              style={styles.confirmButton}
+            >
+              <Text style={styles.confirmButtonText}>Got it</Text>
+            </Pressable>
+          )}
         </View>
       </View>
     </Modal>
@@ -112,6 +157,22 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: colors.blue,
     marginTop: 14,
+  },
+  dangerButton: {
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: '#B91F35',
+    marginTop: 14,
+  },
+  dangerButtonText: {
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
   confirmButtonText: {
     color: colors.white,

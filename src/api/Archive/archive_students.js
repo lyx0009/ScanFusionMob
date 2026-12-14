@@ -14,6 +14,21 @@ export const getInactiveStudentsAPI = async (params = {}) => {
   return response.data;
 };
 
+/** Set a student's status without archiving them (active <-> inactive). */
+export const setStudentStatusAPI = async (studentId, status) => {
+  const response = await axiosInstance.put(
+    `/admin/students/${encodeURIComponent(studentId)}`,
+    { status: String(status).toLowerCase() }
+  );
+  return response.data;
+};
+
+export const deactivateStudentAPI = (studentId) =>
+  setStudentStatusAPI(studentId, 'inactive');
+
+export const reactivateStudentAPI = (studentId) =>
+  setStudentStatusAPI(studentId, 'active');
+
 export const getArchivedStudentsAPI = async (params = {}) => {
   const response = await axiosInstance.get('/admin/student-archives', {
     params,

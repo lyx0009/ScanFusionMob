@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import StudentFormFields from './StudentFormFields';
+import StudentFormFields, { toSectionCode } from './StudentFormFields';
 import { studentTheme as colors } from './StudentWorkflowShell';
+import axiosInstance from '../helpers/axiosInstance';
 
 function getInitialValues(student) {
   const [firstName = '', ...lastNameParts] = student.name.split(' ');
@@ -14,12 +15,64 @@ function getInitialValues(student) {
     email: student.email,
     department: student.department,
     yearLevel: student.yearLevel,
-    section: student.section,
+    section: toSectionCode(student.section),
   };
 }
 
-export default function StudentEditForm({ student, onSave }) {
+const yearLevelToBackend = {
+  'Year 1': '1st Year',
+  'Year 2': '2nd Year',
+  'Year 3': '3rd Year',
+  'Year 4': '4th Year',
+  '1st Year': '1st Year',
+  '2nd Year': '2nd Year',
+  '3rd Year': '3rd Year',
+  '4th Year': '4th Year',
+};
+
+export default function StudentEditForm({
+  student,
+  onSave,
+  departmentOptions = [],
+}) {
   const [values, setValues] = useState(() => getInitialValues(student));
+  const [sectionCodes, setSectionCodes] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+
+    (async () => {
+      try {
+        const res = await axiosInstance.get('/admin/department-sections');
+        if (!active) return;
+        const configs = Array.isArray(res.data)
+          ? res.data
+          : Array.isArray(res.data?.data)
+            ? res.data.data
+            : [];
+        const backendYear = yearLevelToBackend[values.yearLevel] ?? values.yearLevel;
+        const match = configs.find(
+          (config) =>
+            String(config?.department?.department_code ?? config?.department_code ?? '')
+              .trim()
+              .toUpperCase() === String(values.department ?? '').trim().toUpperCase() &&
+            String(config?.year_level ?? '').toUpperCase() ===
+            String(backendYear ?? '').toUpperCase(),
+        );
+        const codes = String(match?.sections ?? '')
+          .split(',')
+          .map((code) => code.trim().toUpperCase())
+          .filter(Boolean);
+        setSectionCodes(codes);
+      } catch {
+        if (active) setSectionCodes([]);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [values.department, values.yearLevel]);
 
   const updateValue = (key, value) => {
     setValues((currentValues) => ({ ...currentValues, [key]: value }));
@@ -42,6 +95,16 @@ export default function StudentEditForm({ student, onSave }) {
     });
   };
 
+  const configuredSections = Array.isArray(sectionCodes) && sectionCodes.length
+    ? sectionCodes
+    : values.section
+      ? [toSectionCode(values.section)]
+      : [];
+
+  const sectionHint = Array.isArray(sectionCodes) && !sectionCodes.length
+    ? 'No sections are configured for this department and year level yet.'
+    : undefined;
+
   return (
     <View style={styles.body}>
       <ScrollView
@@ -54,7 +117,10 @@ export default function StudentEditForm({ student, onSave }) {
         <Text style={styles.subtitle}>Update the record and save your changes.</Text>
         <StudentFormFields
           large
+          departmentOptions={departmentOptions}
           onChange={updateValue}
+          sectionCodes={configuredSections}
+          sectionHint={sectionHint}
           values={values}
           verboseDepartment
         />

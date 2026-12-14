@@ -3,23 +3,26 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useState } from 'react';
 import { studentTheme as colors } from './StudentWorkflowShell';
 
-const filterFields = [
-  {
-    key: 'department',
-    label: 'Department',
-    options: ['All departments', 'CCS', 'COE'],
-  },
-  {
-    key: 'yearLevel',
-    label: 'Year level',
-    options: ['All year levels', 'Year 1', 'Year 2', 'Year 3', 'Year 4'],
-  },
-  {
-    key: 'section',
-    label: 'Section',
-    options: ['All sections', 'Section A', 'Section B'],
-  },
-];
+const yearLevelOptions = ['All year levels', 'Year 1', 'Year 2', 'Year 3', 'Year 4'];
+const sectionOptions = ['All sections', 'Section A', 'Section B', 'Section C', 'Section D'];
+
+function buildFilterFields(departments) {
+  const codes = (Array.isArray(departments) ? departments : [])
+    .map((dept) =>
+      String(dept?.department_code ?? dept?.code ?? '').trim().toUpperCase(),
+    )
+    .filter(Boolean);
+
+  return [
+    {
+      key: 'department',
+      label: 'Department',
+      options: ['All departments', ...new Set(codes)],
+    },
+    { key: 'yearLevel', label: 'Year level', options: yearLevelOptions },
+    { key: 'section', label: 'Section', options: sectionOptions },
+  ];
+}
 
 function SelectField({ field, value, open, onToggle, onSelect }) {
   return (
@@ -63,8 +66,10 @@ export default function StudentFiltersSheet({
   onReset,
   onApply,
   onCancel,
+  departments = [],
 }) {
   const [openField, setOpenField] = useState(null);
+  const filterFields = buildFilterFields(departments);
 
   return (
     <View style={styles.overlay}>

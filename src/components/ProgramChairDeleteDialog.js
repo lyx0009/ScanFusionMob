@@ -9,8 +9,9 @@ import {
 } from 'react-native';
 import { studentTheme as colors } from './StudentWorkflowShell';
 
-export default function ProgramChairDeleteDialog({ onConfirm, onCancel }) {
+export default function ProgramChairDeleteDialog({ chair, onConfirm, onCancel }) {
   const [deleting, setDeleting] = useState(false);
+  const name = chair?.name || 'this program chair';
 
   const handleConfirm = async () => {
     if (deleting) return;
@@ -40,16 +41,16 @@ export default function ProgramChairDeleteDialog({ onConfirm, onCancel }) {
         />
         <View style={styles.dialog}>
           <Text style={styles.eyebrow}>DESTRUCTIVE ACTION</Text>
-          <Text style={styles.title}>Delete this record?</Text>
+          <Text style={styles.title}>Delete this program chair?</Text>
           <Text style={styles.description}>
-            Check what depends on this record before removing it. This action is
-            permanent.
+            {name} will be permanently removed. This action cannot be undone.
           </Text>
 
           <View style={styles.warning}>
-            <Text style={styles.warningTitle}>Check dependencies</Text>
+            <Text style={styles.warningTitle}>Check before deleting</Text>
             <Text style={styles.warningText}>
-              Instructors and students may depend on this chair assignment.
+              If this chair manages a department, assign a replacement first so the
+              department is not left without oversight.
             </Text>
           </View>
 
@@ -62,7 +63,7 @@ export default function ProgramChairDeleteDialog({ onConfirm, onCancel }) {
             {deleting ? (
               <ActivityIndicator size="small" color={colors.white} />
             ) : (
-              <Text style={styles.deleteButtonText}>Delete record</Text>
+              <Text style={styles.deleteButtonText}>Delete program chair</Text>
             )}
           </Pressable>
           <Pressable

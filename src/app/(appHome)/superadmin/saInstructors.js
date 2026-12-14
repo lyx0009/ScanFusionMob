@@ -1,14 +1,27 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import {
+  createInstructorAPI,
+  deactivateInstructorAPI,
+  deleteInstructorAPI,
+  normalizeInstructor,
+  reactivateInstructorAPI,
+  toList,
+  toPagination,
+  updateInstructorAPI,
+} from '../../../api/Manage/manage_instructors';
 import InstructorActionDialog from '../../../components/InstructorActionDialog';
 import InstructorActionsSheet from '../../../components/InstructorActionsSheet';
 import InstructorForm from '../../../components/InstructorForm';
@@ -16,45 +29,29 @@ import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
 import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
+import axiosInstance from '../../../helpers/axiosInstance';
 
-const initialInstructors = [
-  {
-    id: 'INS-001',
-    firstName: 'Joaquin',
-    middleName: 'R.',
-    lastName: 'Dela Cruz',
-    name: 'Joaquin Dela Cruz',
-    email: 'j.delacruz@scanfusion.edu',
-    phone: '+63 917 555 0168',
-    departments: ['CCS', 'COE'],
-    subjects: 4,
-    status: 'Active',
-  },
-  {
-    id: 'INS-002',
-    firstName: 'Nina',
-    middleName: '',
-    lastName: 'Garcia',
-    name: 'Nina Garcia',
-    email: 'n.garcia@scanfusion.edu',
-    phone: '+63 917 555 0181',
-    departments: ['CBA'],
-    subjects: 3,
-    status: 'Active',
-  },
-  {
-    id: 'INS-003',
-    firstName: 'Rafael',
-    middleName: '',
-    lastName: 'Bautista',
-    name: 'Rafael Bautista',
-    email: 'r.bautista@scanfusion.edu',
-    phone: '+63 917 555 0124',
-    departments: ['CCS'],
-    subjects: 2,
-    status: 'Inactive',
-  },
+const INSTRUCTOR_TEMPLATE_HEADERS = [
+  'first_name',
+  'middle_name',
+  'last_name',
+  'email',
+  'phone',
+  'department_codes',
 ];
+const INSTRUCTOR_TEMPLATE_ROWS = [
+  ['Joaquin', 'R.', 'Dela Cruz', 'j.delacruz@scanfusion.edu', '09175550168', 'BSIT'],
+  ['Nina', '', 'Garcia', 'n.garcia@scanfusion.edu', '09175550181', 'BIT,BSIT'],
+];
+
+function apiErrorMessage(err, fallback) {
+  const errors = err?.response?.data?.errors;
+  if (errors && typeof errors === 'object') {
+    const first = Object.values(errors).flat().find(Boolean);
+    if (first) return String(first);
+  }
+  return err?.response?.data?.message || err?.message || fallback;
+}
 
 function InstructorCard({ instructor, onOpenActions }) {
   const isActive = instructor.status === 'Active';
@@ -94,7 +91,10 @@ function InstructorCard({ instructor, onOpenActions }) {
         <View style={styles.assignmentTextGroup}>
           <Ionicons name="business-outline" size={15} color={colors.secondary} />
           <Text style={styles.detailText}>
-            {instructor.departments.join(', ')} · {instructor.subjects} subjects
+            {instructor.departments.length
+              ? instructor.departments.join(', ')
+              : 'No department assigned'}
+            {instructor.subjects ? ` · ${instructor.subjects} subjects` : ''}
           </Text>
         </View>
       </View>
@@ -102,41 +102,17 @@ function InstructorCard({ instructor, onOpenActions }) {
   );
 }
 
-function InstructorSuccess({ onReturn }) {
-  return (
-    <StudentWorkflowShell>
-      <ScrollView
-        contentContainerStyle={styles.successContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <Text style={styles.eyebrow}>SUCCESS FEEDBACK</Text>
-        <Text style={styles.successTitle}>Changes saved</Text>
-
-        <View style={styles.successCard}>
-          <View style={styles.successIcon}>
-            <Ionicons name="checkmark" size={25} color="#167552" />
-          </View>
-          <Text style={styles.successCardTitle}>Update complete</Text>
-          <Text style={styles.successDescription}>
-            Your changes were saved successfully.
-          </Text>
-        </View>
-
-        <Pressable
-          accessibilityRole="button"
-          onPress={onReturn}
-          style={styles.returnButton}
-        >
-          <Text style={styles.returnButtonText}>Return to Manage</Text>
-        </Pressable>
-      </ScrollView>
-    </StudentWorkflowShell>
-  );
-}
-
 export default function SuperAdminInstructors() {
-  const [instructors, setInstructors] = useState(initialInstructors);
+  const [instructors, setInstructors] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [pagination, setPagination] = useState({ current: 1, last: 1, total: 0 });
+  const [loadingMore, setLoadingMore] = useState(false);
+
   const [screen, setScreen] = useState('list');
   const [formMode, setFormMode] = useState('edit');
   const [formInstructor, setFormInstructor] = useState(null);
@@ -144,6 +120,52 @@ export default function SuperAdminInstructors() {
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
   const [dialogAction, setDialogAction] = useState(null);
   const [templateOpen, setTemplateOpen] = useState(false);
+
+  const fetchInstructors = useCallback(async (isRefresh = false, page = 1) => {
+    try {
+      if (isRefresh) setRefreshing(true);
+      else if (page > 1) setLoadingMore(true);
+      else setLoading(true);
+      setError('');
+
+      const [instructorsRes, deptsRes] = await Promise.all([
+        axiosInstance.get('/admin/instructors', { params: { page } }),
+        axiosInstance.get('/admin/departments', { params: { per_page: 100 } }),
+      ]);
+
+      const list = toList(instructorsRes.data).map(normalizeInstructor);
+      setInstructors((current) =>
+        page === 1
+          ? list
+          : [
+            ...current,
+            ...list.filter(
+              (instructor) => !current.some((item) => item.id === instructor.id),
+            ),
+          ],
+      );
+      setPagination(toPagination(instructorsRes.data));
+      setDepartments(
+        toList(deptsRes.data).map((item) => ({
+          id: item?.id,
+          code: String(item?.department_code ?? '').toUpperCase(),
+          name: item?.department_name ?? '',
+        })),
+      );
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Unable to load instructors.'));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+      setLoadingMore(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchInstructors(false, 1);
+    }, [fetchInstructors]),
+  );
 
   const filteredInstructors = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -165,7 +187,7 @@ export default function SuperAdminInstructors() {
   const beginAdd = () => {
     setFormMode('add');
     setFormInstructor({
-      id: `INS-NEW-${Date.now()}`,
+      id: null,
       firstName: '',
       middleName: '',
       lastName: '',
@@ -173,6 +195,7 @@ export default function SuperAdminInstructors() {
       email: '',
       phone: '',
       departments: [],
+      departmentIds: [],
       subjects: 0,
       status: 'Active',
     });
@@ -187,19 +210,80 @@ export default function SuperAdminInstructors() {
     setScreen('form');
   };
 
-  const saveInstructor = (updatedInstructor) => {
-    setInstructors((currentInstructors) => {
-      const alreadyExists = currentInstructors.some(
-        (instructor) => instructor.id === updatedInstructor.id,
+  const saveInstructor = async (updatedInstructor) => {
+    if (saving) return;
+    try {
+      setSaving(true);
+      if (formMode === 'add' || !updatedInstructor.id) {
+        await createInstructorAPI(updatedInstructor);
+      } else {
+        await updateInstructorAPI(updatedInstructor);
+      }
+      setSaving(false);
+      setFormInstructor(null);
+      setScreen('list');
+      await fetchInstructors(true, 1);
+    } catch (err) {
+      setSaving(false);
+      Alert.alert('Could not save instructor', apiErrorMessage(err, 'Try again.'));
+    }
+  };
+
+  const changeStatus = async (instructor, nextStatus) => {
+    const targetId = instructor.targetId ?? instructor.id;
+    try {
+      setSaving(true);
+      if (nextStatus === 'Active') await reactivateInstructorAPI(targetId);
+      else await deactivateInstructorAPI(targetId);
+      setSaving(false);
+      setActionSheetOpen(false);
+      setDialogAction(null);
+      setFormInstructor(null);
+      setScreen('list');
+      await fetchInstructors(true, 1);
+      Alert.alert(
+        nextStatus === 'Active' ? 'Instructor reactivated' : 'Instructor deactivated',
+        `${instructor.name} is now ${nextStatus.toLowerCase()}.`,
       );
-      return alreadyExists
-        ? currentInstructors.map((instructor) =>
-            instructor.id === updatedInstructor.id ? updatedInstructor : instructor,
-          )
-        : [...currentInstructors, updatedInstructor];
-    });
-    setActionTarget(updatedInstructor);
-    setScreen('success');
+    } catch (err) {
+      setSaving(false);
+      Alert.alert('Could not update status', apiErrorMessage(err, 'Try again.'));
+    }
+  };
+
+  const removeInstructor = async (instructor) => {
+    const targetId = instructor.targetId ?? instructor.id;
+    try {
+      setSaving(true);
+      await deleteInstructorAPI(targetId);
+      setSaving(false);
+      setActionSheetOpen(false);
+      setDialogAction(null);
+      setFormInstructor(null);
+      setScreen('list');
+      await fetchInstructors(true, 1);
+      Alert.alert('Instructor deleted', `${instructor.name} was removed.`);
+    } catch (err) {
+      setSaving(false);
+      const status = err?.response?.status;
+      const subjects = Number(err?.response?.data?.links?.subjects ?? 0);
+
+      if (status === 409) {
+        Alert.alert(
+          'Still assigned',
+          subjects
+            ? `${instructor.name} is still assigned to ${subjects} ${subjects === 1 ? 'subject' : 'subjects'
+            }. Reassign those subjects before deleting.`
+            : apiErrorMessage(err, 'This instructor is still in use.'),
+        );
+      } else if (status === 404) {
+        setDialogAction(null);
+        await fetchInstructors(true, 1);
+        Alert.alert('Already deleted', `${instructor.name} no longer exists.`);
+      } else {
+        Alert.alert('Could not delete instructor', apiErrorMessage(err, 'Try again.'));
+      }
+    }
   };
 
   const openActionDialog = (instructor, action) => {
@@ -208,32 +292,19 @@ export default function SuperAdminInstructors() {
     setDialogAction(action);
   };
 
-  const updateStatus = (instructor, status) => {
-    setInstructors((currentInstructors) =>
-      currentInstructors.map((currentInstructor) =>
-        currentInstructor.id === instructor.id
-          ? { ...currentInstructor, status }
-          : currentInstructor,
-      ),
-    );
-    setActionTarget({ ...instructor, status });
-    setActionSheetOpen(false);
-    setScreen('success');
+  const resolveTarget = () => {
+    if (!actionTarget) return null;
+    // When opened from the edit form the unsaved record has no database id.
+    return { ...actionTarget, targetId: formInstructor?.id ?? actionTarget.id };
   };
 
   const confirmAction = () => {
-    if (!actionTarget || !dialogAction) return;
+    const target = resolveTarget();
+    if (!target || !dialogAction) return;
 
-    if (dialogAction === 'deactivate') {
-      updateStatus(actionTarget, 'Inactive');
-    } else if (dialogAction === 'delete') {
-      setInstructors((currentInstructors) =>
-        currentInstructors.filter((instructor) => instructor.id !== actionTarget.id),
-      );
-      setScreen('success');
-    }
-
-    setDialogAction(null);
+    if (dialogAction === 'deactivate') changeStatus(target, 'Inactive');
+    else if (dialogAction === 'reactivate') changeStatus(target, 'Active');
+    else if (dialogAction === 'delete') removeInstructor(target);
   };
 
   const onBackFromForm = () => {
@@ -241,27 +312,27 @@ export default function SuperAdminInstructors() {
       setDialogAction(null);
       return;
     }
+    setFormInstructor(null);
     setScreen('list');
   };
-
-  if (screen === 'success') {
-    return <InstructorSuccess onReturn={() => router.back()} />;
-  }
 
   if (screen === 'form' && formInstructor) {
     return (
       <StudentWorkflowShell onBack={onBackFromForm}>
         <InstructorForm
+          departments={departments}
           instructor={formInstructor}
           mode={formMode}
           onDeactivate={() => openActionDialog(formInstructor, 'deactivate')}
           onDelete={() => openActionDialog(formInstructor, 'delete')}
-          onReactivate={() => updateStatus(formInstructor, 'Active')}
+          onReactivate={() => openActionDialog(formInstructor, 'reactivate')}
           onSave={saveInstructor}
+          saving={saving}
         />
         {dialogAction && (
           <InstructorActionDialog
             action={dialogAction}
+            instructor={formInstructor}
             onCancel={() => setDialogAction(null)}
             onConfirm={confirmAction}
           />
@@ -276,11 +347,22 @@ export default function SuperAdminInstructors() {
         <ScrollView
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchInstructors(true, 1)}
+              colors={[colors.blue]}
+              tintColor={colors.blue}
+            />
+          }
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.eyebrow}>INSTRUCTOR DIRECTORY</Text>
           <Text style={styles.title}>Instructors</Text>
-          <Text style={styles.subtitle}>42 active instructors across 6 departments.</Text>
+          <Text style={styles.subtitle}>
+            {instructors.length} of {Math.max(pagination.total, instructors.length)}{' '}
+            {pagination.total === 1 ? 'instructor' : 'instructors'} loaded.
+          </Text>
 
           <View style={styles.toolbar}>
             <View style={styles.searchBox}>
@@ -327,22 +409,48 @@ export default function SuperAdminInstructors() {
             <Text style={styles.resultsCount}>{filteredInstructors.length} shown</Text>
           </View>
 
-          {filteredInstructors.length ? (
-            filteredInstructors.map((instructor) => (
-              <InstructorCard
-                key={instructor.id}
-                instructor={instructor}
-                onOpenActions={(target) => {
-                  setActionTarget(target);
-                  setActionSheetOpen(true);
-                }}
-              />
-            ))
+          {loading && !refreshing ? (
+            <View style={styles.loaderBox}>
+              <ActivityIndicator size="small" color={colors.blue} />
+            </View>
+          ) : error ? (
+            <Text style={styles.errorState}>{error}</Text>
+          ) : filteredInstructors.length ? (
+            <>
+              {filteredInstructors.map((instructor) => (
+                <InstructorCard
+                  key={String(instructor.recordKey)}
+                  instructor={instructor}
+                  onOpenActions={(target) => {
+                    setActionTarget(target);
+                    setActionSheetOpen(true);
+                  }}
+                />
+              ))}
+              {pagination.current < pagination.last && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={loadingMore}
+                  onPress={() => fetchInstructors(false, pagination.current + 1)}
+                  style={styles.loadMoreButton}
+                >
+                  {loadingMore ? (
+                    <ActivityIndicator size="small" color={colors.blue} />
+                  ) : (
+                    <Text style={styles.loadMoreText}>
+                      Load more ({pagination.current}/{pagination.last})
+                    </Text>
+                  )}
+                </Pressable>
+              )}
+            </>
           ) : (
             <View style={styles.emptyState}>
               <Text style={styles.emptyTitle}>No instructors found</Text>
               <Text style={styles.emptyDescription}>
-                Try another name, email, phone number, or department.
+                {instructors.length === 0
+                  ? 'Add an instructor or import a CSV to get started.'
+                  : 'Try another name, email, phone number, or department.'}
               </Text>
             </View>
           )}
@@ -355,21 +463,26 @@ export default function SuperAdminInstructors() {
             onDeactivate={() => openActionDialog(actionTarget, 'deactivate')}
             onDelete={() => openActionDialog(actionTarget, 'delete')}
             onEdit={() => beginEdit(actionTarget)}
-            onReactivate={() => updateStatus(actionTarget, 'Active')}
+            onReactivate={() => openActionDialog(actionTarget, 'reactivate')}
           />
         )}
         {dialogAction && (
           <InstructorActionDialog
             action={dialogAction}
+            instructor={actionTarget}
             onCancel={() => setDialogAction(null)}
             onConfirm={confirmAction}
           />
         )}
         {templateOpen && (
           <StudentTemplateSheet
-            fileName="scanfusion_instructor_template.csv"
+            description="Export a ready-to-fill CSV template for instructor imports."
+            dialogTitle="Save instructors template"
+            filename="scanfusion_instructor_template.csv"
+            headers={INSTRUCTOR_TEMPLATE_HEADERS}
             onClose={() => setTemplateOpen(false)}
-            saveUnavailable
+            sampleRows={INSTRUCTOR_TEMPLATE_ROWS}
+            title="Save instructors template"
           />
         )}
       </View>
@@ -565,6 +678,30 @@ const styles = StyleSheet.create({
     color: colors.secondary,
     fontSize: 12,
   },
+  loaderBox: {
+    paddingVertical: 24,
+    alignItems: 'center',
+  },
+  errorState: {
+    color: '#B91C1C',
+    fontSize: 13,
+    fontWeight: '600',
+    paddingVertical: 20,
+    textAlign: 'center',
+  },
+  loadMoreButton: {
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: colors.lightBlue,
+    marginTop: 4,
+  },
+  loadMoreText: {
+    color: colors.blue,
+    fontSize: 13,
+    fontWeight: '700',
+  },
   emptyState: {
     padding: 20,
     alignItems: 'center',
@@ -584,60 +721,5 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginTop: 6,
     textAlign: 'center',
-  },
-  successContent: {
-    flexGrow: 1,
-    paddingHorizontal: 22,
-    paddingTop: 47,
-    paddingBottom: 30,
-  },
-  successTitle: {
-    color: colors.text,
-    fontSize: 31,
-    lineHeight: 39,
-    fontWeight: '800',
-    marginTop: 10,
-  },
-  successCard: {
-    paddingHorizontal: 17,
-    paddingVertical: 18,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 18,
-    backgroundColor: colors.white,
-    marginTop: 21,
-  },
-  successIcon: {
-    width: 46,
-    height: 46,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 15,
-    backgroundColor: colors.activeBackground,
-    marginBottom: 12,
-  },
-  successCardTitle: {
-    color: colors.text,
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  successDescription: {
-    color: colors.secondary,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 5,
-  },
-  returnButton: {
-    minHeight: 49,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 12,
-    backgroundColor: colors.blue,
-    marginTop: 23,
-  },
-  returnButtonText: {
-    color: colors.white,
-    fontSize: 14,
-    fontWeight: '800',
   },
 });

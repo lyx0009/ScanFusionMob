@@ -25,6 +25,16 @@
       "expo-router",
       "expo-status-bar",
       "expo-sharing"
-    ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "f33aaeb2-bc16-48bb-a8da-78353428ec3a"
+      }
+    }
   }
 }
