@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,12 +11,6 @@ import {
 } from 'react-native';
 import { studentTheme as colors } from './StudentWorkflowShell';
 
-const departmentOptions = [
-  { code: 'CCS', name: 'College of Computer Studies' },
-  { code: 'COE', name: 'College of Engineering' },
-  { code: 'CBA', name: 'College of Business' },
-];
-
 function createInitialValues(instructor) {
   return {
     firstName: instructor.firstName || '',
@@ -23,7 +18,9 @@ function createInitialValues(instructor) {
     lastName: instructor.lastName || '',
     email: instructor.email || '',
     phone: instructor.phone || '',
-    departments: instructor.departments || [],
+    departmentIds: Array.isArray(instructor.departmentIds)
+      ? [...instructor.departmentIds]
+      : [],
   };
 }
 
@@ -63,6 +60,8 @@ export default function InstructorForm({
   onDeactivate,
   onReactivate,
   onDelete,
+  departments = [],
+  saving = false,
 }) {
   const [values, setValues] = useState(() => createInitialValues(instructor));
   const [assignmentsOpen, setAssignmentsOpen] = useState(false);
@@ -72,18 +71,23 @@ export default function InstructorForm({
     values.firstName.trim() &&
     values.lastName.trim() &&
     values.email.trim() &&
-    values.departments.length > 0;
+    values.departmentIds.length > 0 &&
+    !saving;
+
+  const selectedCodes = departments
+    .filter((department) => values.departmentIds.includes(department.id))
+    .map((department) => department.code);
 
   const updateValue = (key, value) => {
     setValues((currentValues) => ({ ...currentValues, [key]: value }));
   };
 
-  const toggleDepartment = (code) => {
+  const toggleDepartment = (departmentId) => {
     setValues((currentValues) => ({
       ...currentValues,
-      departments: currentValues.departments.includes(code)
-        ? currentValues.departments.filter((departmentCode) => departmentCode !== code)
-        : [...currentValues.departments, code],
+      departmentIds: currentValues.departmentIds.includes(departmentId)
+        ? currentValues.departmentIds.filter((id) => id !== departmentId)
+        : [...currentValues.departmentIds, departmentId],
     }));
   };
 
@@ -162,7 +166,7 @@ export default function InstructorForm({
             <Text style={styles.fieldLabel}>Department assignments</Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Department assignments: ${values.departments.join(', ') || 'none selected'}`}
+              accessibilityLabel={`Department assignments: ${selectedCodes.join(', ') || 'none selected'}`}
               accessibilityState={{ expanded: assignmentsOpen }}
               onPress={() => setAssignmentsOpen(!assignmentsOpen)}
               style={styles.assignmentButton}
@@ -170,10 +174,10 @@ export default function InstructorForm({
               <Text
                 style={[
                   styles.assignmentValue,
-                  values.departments.length === 0 && styles.placeholderText,
+                  selectedCodes.length === 0 && styles.placeholderText,
                 ]}
               >
-                {values.departments.join(', ') || 'Select departments'}
+                {selectedCodes.join(', ') || 'Select departments'}
               </Text>
               <Ionicons
                 name={assignmentsOpen ? 'chevron-up' : 'chevron-down'}
@@ -183,32 +187,36 @@ export default function InstructorForm({
             </Pressable>
             {assignmentsOpen && (
               <View style={styles.assignmentOptions}>
-                {departmentOptions.map((department) => {
-                  const selected = values.departments.includes(department.code);
-                  return (
-                    <Pressable
-                      key={department.code}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: selected }}
-                      onPress={() => toggleDepartment(department.code)}
-                      style={styles.assignmentOption}
-                    >
-                      <View
-                        style={[
-                          styles.checkbox,
-                          selected && styles.checkboxSelected,
-                        ]}
+                {departments.length === 0 ? (
+                  <Text style={styles.emptyOptions}>No departments available.</Text>
+                ) : (
+                  departments.map((department) => {
+                    const selected = values.departmentIds.includes(department.id);
+                    return (
+                      <Pressable
+                        key={department.id}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: selected }}
+                        onPress={() => toggleDepartment(department.id)}
+                        style={styles.assignmentOption}
                       >
-                        {selected && (
-                          <Ionicons name="checkmark" size={15} color={colors.blue} />
-                        )}
-                      </View>
-                      <Text style={styles.optionText}>
-                        {department.code} · {department.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+                        <View
+                          style={[
+                            styles.checkbox,
+                            selected && styles.checkboxSelected,
+                          ]}
+                        >
+                          {selected && (
+                            <Ionicons name="checkmark" size={15} color={colors.blue} />
+                          )}
+                        </View>
+                        <Text style={styles.optionText}>
+                          {department.code} · {department.name}
+                        </Text>
+                      </Pressable>
+                    );
+                  })
+                )}
               </View>
             )}
             <Text style={styles.helperText}>Select one or more departments.</Text>
@@ -245,9 +253,13 @@ export default function InstructorForm({
           onPress={save}
           style={[styles.saveButton, !canSave && styles.disabledButton]}
         >
-          <Text style={styles.saveButtonText}>
-            {isEdit ? 'Save changes' : 'Create instructor'}
-          </Text>
+          {saving ? (
+            <ActivityIndicator size="small" color={colors.white} />
+          ) : (
+            <Text style={styles.saveButtonText}>
+              {isEdit ? 'Save changes' : 'Create instructor'}
+            </Text>
+          )}
         </Pressable>
       </View>
     </View>
@@ -364,6 +376,12 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.text,
     fontSize: 13,
+  },
+  emptyOptions: {
+    color: colors.secondary,
+    fontSize: 13,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
   },
   helperText: {
     color: colors.secondary,

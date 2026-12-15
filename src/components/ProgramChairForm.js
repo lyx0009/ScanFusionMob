@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -9,98 +9,44 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import axiosInstance from '../helpers/axiosInstance';
 import { studentTheme as colors } from './StudentWorkflowShell';
-
-const fallbackDepartments = [
-  { code: 'CCS', name: 'College of Computer Studies' },
-  { code: 'COE', name: 'College of Engineering' },
-  { code: 'CBA', name: 'College of Business' },
-];
-
-function toList(payload) {
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.data)) return payload.data;
-  return [];
-}
 
 export default function ProgramChairForm({
   chair,
+  departments = [],
   onSave,
   onDelete,
+  saving = false,
 }) {
   const [firstName, setFirstName] = useState(chair?.firstName ?? '');
+  const [middleName, setMiddleName] = useState(chair?.middleName ?? '');
   const [lastName, setLastName] = useState(chair?.lastName ?? '');
   const [email, setEmail] = useState(chair?.email ?? '');
-  const [departmentCode, setDepartmentCode] = useState(chair?.departmentCode ?? '');
+  const [phone, setPhone] = useState(chair?.phone ?? '');
+  const [departmentId, setDepartmentId] = useState(chair?.departmentId ?? null);
   const [departmentPickerOpen, setDepartmentPickerOpen] = useState(false);
-  const [departments, setDepartments] = useState(fallbackDepartments);
-  const [saving, setSaving] = useState(false);
 
   const isNew = Boolean(chair?.isNew);
-
-  useEffect(() => {
-    let active = true;
-
-    const loadDepartments = async () => {
-      try {
-        const res = await axiosInstance.get('/admin/departments');
-        const list = toList(res.data)
-          .map((item) => ({
-            id: item?.id ?? item?.department_id ?? null,
-            code: item?.code ?? item?.department_code ?? '',
-            name: item?.name ?? item?.department_name ?? '',
-          }))
-          .filter((item) => item.code || item.name);
-
-        if (active && list.length > 0) {
-          setDepartments(list);
-        }
-      } catch {
-        // Panatilihin ang fallbackDepartments kung hindi pa ma-fetch
-      }
-    };
-
-    loadDepartments();
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const department =
-    departments.find((item) => item.code === departmentCode) ||
-    (chair?.departmentCode || chair?.departmentName
-      ? {
-          id: chair?.departmentId ?? null,
-          code: chair?.departmentCode ?? departmentCode,
-          name: chair?.departmentName ?? '',
-        }
-      : null);
+  const department = departments.find((item) => item.id === departmentId) || null;
 
   const canSave =
     !saving &&
     firstName.trim().length > 0 &&
     lastName.trim().length > 0 &&
     email.trim().length > 0 &&
-    Boolean(departmentCode || department?.name);
+    Boolean(departmentId);
 
-  const save = async () => {
+  const save = () => {
     if (!canSave) return;
-    try {
-      setSaving(true);
-      await onSave({
-        ...chair,
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        name: `${firstName.trim()} ${lastName.trim()}`.trim(),
-        email: email.trim(),
-        departmentId: department?.id ?? chair?.departmentId ?? null,
-        departmentCode: department?.code ?? departmentCode,
-        departmentName: department?.name ?? chair?.departmentName ?? '',
-      });
-    } finally {
-      setSaving(false);
-    }
+    onSave({
+      ...chair,
+      firstName: firstName.trim(),
+      middleName: middleName.trim(),
+      lastName: lastName.trim(),
+      email: email.trim(),
+      phone: phone.trim(),
+      departmentId,
+    });
   };
 
   return (
@@ -114,7 +60,9 @@ export default function ProgramChairForm({
         <Text style={styles.title}>
           {isNew ? 'Add Program Chair' : 'Edit Program Chair'}
         </Text>
-        <Text style={styles.subtitle}>Update the record and save your changes.</Text>
+        <Text style={styles.subtitle}>
+          Update the record and save your changes.
+        </Text>
 
         <View style={styles.formCard}>
           <Text style={styles.fieldLabel}>First name</Text>
@@ -124,6 +72,17 @@ export default function ProgramChairForm({
             placeholderTextColor={colors.secondary}
             style={styles.input}
             value={firstName}
+          />
+
+          <Text style={[styles.fieldLabel, styles.spacedLabel]}>
+            Middle name (optional)
+          </Text>
+          <TextInput
+            onChangeText={setMiddleName}
+            placeholder="Middle name"
+            placeholderTextColor={colors.secondary}
+            style={styles.input}
+            value={middleName}
           />
 
           <Text style={[styles.fieldLabel, styles.spacedLabel]}>Last name</Text>
@@ -146,23 +105,31 @@ export default function ProgramChairForm({
             value={email}
           />
 
+          <Text style={[styles.fieldLabel, styles.spacedLabel]}>
+            Phone (optional)
+          </Text>
+          <TextInput
+            keyboardType="phone-pad"
+            onChangeText={setPhone}
+            placeholder="Phone number"
+            placeholderTextColor={colors.secondary}
+            style={styles.input}
+            value={phone}
+          />
+
           <Text style={[styles.fieldLabel, styles.spacedLabel]}>Department</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={`Department: ${
-              department
+            accessibilityLabel={`Department: ${department
                 ? `${department.code ? `${department.code} · ` : ''}${department.name}`
                 : 'Select department'
-            }`}
+              }`}
             accessibilityState={{ expanded: departmentPickerOpen }}
             onPress={() => setDepartmentPickerOpen(!departmentPickerOpen)}
             style={styles.selectButton}
           >
             <Text
-              style={[
-                styles.selectValue,
-                !department && styles.placeholderText,
-              ]}
+              style={[styles.selectValue, !department && styles.placeholderText]}
             >
               {department
                 ? `${department.code ? `${department.code} · ` : ''}${department.name}`
@@ -177,32 +144,38 @@ export default function ProgramChairForm({
 
           {departmentPickerOpen && (
             <View style={styles.departmentOptions}>
-              {departments.map((item, idx) => {
-                const optionKey = item.code || item.name || String(idx);
-                const selected = item.code && item.code === departmentCode;
-                return (
-                  <Pressable
-                    key={optionKey}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: Boolean(selected) }}
-                    onPress={() => {
-                      setDepartmentCode(item.code || item.name);
-                      setDepartmentPickerOpen(false);
-                    }}
-                    style={styles.departmentOption}
-                  >
-                    <View style={styles.optionCopy}>
-                      <Text style={styles.optionCode}>{item.code}</Text>
-                      <Text style={styles.optionName}>{item.name}</Text>
-                    </View>
-                    {selected && (
-                      <Ionicons name="checkmark" size={18} color={colors.blue} />
-                    )}
-                  </Pressable>
-                );
-              })}
+              {departments.length === 0 ? (
+                <Text style={styles.emptyOptions}>No departments available.</Text>
+              ) : (
+                departments.map((item) => {
+                  const selected = item.id === departmentId;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => {
+                        setDepartmentId(item.id);
+                        setDepartmentPickerOpen(false);
+                      }}
+                      style={styles.departmentOption}
+                    >
+                      <View style={styles.optionCopy}>
+                        <Text style={styles.optionCode}>{item.code}</Text>
+                        <Text style={styles.optionName}>{item.name}</Text>
+                      </View>
+                      {selected && (
+                        <Ionicons name="checkmark" size={18} color={colors.blue} />
+                      )}
+                    </Pressable>
+                  );
+                })
+              )}
             </View>
           )}
+          <Text style={styles.helperText}>
+            Each department should have one program chair.
+          </Text>
         </View>
 
         {!isNew && (
@@ -341,6 +314,17 @@ const styles = StyleSheet.create({
     color: colors.secondary,
     fontSize: 12,
     marginTop: 2,
+  },
+  emptyOptions: {
+    color: colors.secondary,
+    fontSize: 13,
+    paddingHorizontal: 11,
+    paddingVertical: 12,
+  },
+  helperText: {
+    color: colors.secondary,
+    fontSize: 12,
+    marginTop: 7,
   },
   deleteCard: {
     padding: 14,

@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,10 +13,31 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  createProgramChairAPI,
+  deleteProgramChairAPI,
+  normalizeProgramChair,
+  toList,
+  toPagination,
+  updateProgramChairAPI,
+} from '../../../api/Manage/manage_program_chairs';
 import ProgramChairDeleteDialog from '../../../components/ProgramChairDeleteDialog';
 import ProgramChairForm from '../../../components/ProgramChairForm';
 import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
 import axiosInstance from '../../../helpers/axiosInstance';
+
+const PROGRAM_CHAIR_TEMPLATE_HEADERS = [
+  'first_name',
+  'middle_name',
+  'last_name',
+  'email',
+  'phone',
+  'department_code',
+];
+const PROGRAM_CHAIR_TEMPLATE_ROWS = [
+  ['Ana', 'B.', 'Reyes', 'a.reyes@scanfusion.edu', '09175550101', 'BSIT'],
+  ['Luis', '', 'Mendoza', 'l.mendoza@scanfusion.edu', '09175550102', 'BIT'],
+];
 
 const colors = {
   navy: '#1C3A60',
@@ -29,90 +50,17 @@ const colors = {
   lightBlue: '#E8F0FF',
   white: '#FFFFFF',
   background: '#F7F9FC',
+  activeBackground: '#DCFCE7',
+  activeText: '#15803D',
 };
 
-function toList(payload) {
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload?.data)) return payload.data;
-  return [];
-}
-
-function splitName(fullName = '') {
-  const parts = String(fullName).trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return { firstName: '', lastName: '' };
-  if (parts.length === 1) return { firstName: parts[0], lastName: '' };
-  return {
-    firstName: parts[0],
-    lastName: parts.slice(1).join(' '),
-  };
-}
-
-function formatDateLabel(rawDate) {
-  if (!rawDate) return '';
-  const parsed = new Date(rawDate);
-  if (Number.isNaN(parsed.getTime())) return String(rawDate);
-  return parsed.toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
-function normalizeChair(item, index) {
-  const deptObj =
-    item?.department && typeof item.department === 'object'
-      ? item.department
-      : null;
-
-  const firstName =
-    item?.first_name ?? item?.firstName ?? splitName(item?.name).firstName;
-  const lastName =
-    item?.last_name ?? item?.lastName ?? splitName(item?.name).lastName;
-  const fullName =
-    item?.name ??
-    [firstName, lastName].filter(Boolean).join(' ') ??
-    'Program Chair';
-
-  const departmentCode =
-    item?.department_code ??
-    item?.departmentCode ??
-    deptObj?.code ??
-    deptObj?.department_code ??
-    '';
-  const departmentName =
-    item?.department_name ??
-    item?.departmentName ??
-    (typeof item?.department === 'string' ? item.department : null) ??
-    deptObj?.name ??
-    deptObj?.department_name ??
-    '';
-
-  return {
-    id: item?.id ?? item?.email ?? `chair-${index}`,
-    firstName,
-    lastName,
-    name: fullName,
-    email: item?.email ?? '',
-    departmentId: item?.department_id ?? deptObj?.id ?? null,
-    departmentCode,
-    departmentName,
-    instructors: Number(
-      item?.instructors_count ??
-        deptObj?.instructors_count ??
-        item?.instructors ??
-        0,
-    ),
-    students: Number(
-      item?.students_count ??
-        deptObj?.students_count ??
-        item?.students ??
-        0,
-    ),
-    lastUpdated: formatDateLabel(
-      item?.updated_at ?? item?.lastUpdated ?? item?.updated ?? '',
-    ),
-    isNew: false,
-  };
+function apiErrorMessage(err, fallback) {
+  const errors = err?.response?.data?.errors;
+  if (errors && typeof errors === 'object') {
+    const first = Object.values(errors).flat().find(Boolean);
+    if (first) return String(first);
+  }
+  return err?.response?.data?.message || err?.message || fallback;
 }
 
 function ProgramChairCard({ chair, onEdit }) {
@@ -121,18 +69,11 @@ function ProgramChairCard({ chair, onEdit }) {
       accessibilityRole="button"
       accessibilityLabel={`Edit ${chair.name}`}
       onPress={onEdit}
-      style={({ pressed }) => [
-        styles.chairCard,
-        pressed && styles.cardPressed,
-      ]}
+      style={({ pressed }) => [styles.chairCard, pressed && styles.cardPressed]}
     >
       <View style={styles.cardHeading}>
         <View style={styles.chairIcon}>
-          <Ionicons
-            name="shield-checkmark-outline"
-            size={20}
-            color={colors.blue}
-          />
+          <Ionicons name="shield-checkmark-outline" size={20} color={colors.blue} />
         </View>
         <View style={styles.chairCopy}>
           <Text style={styles.chairName}>{chair.name}</Text>
@@ -149,10 +90,22 @@ function ProgramChairCard({ chair, onEdit }) {
       </Text>
 
       <View style={styles.cardFooter}>
-        <Text style={styles.metricsText}>
-          {chair.instructors} instructors · {chair.students} students
-        </Text>
-        <Text style={styles.updatedText}>{chair.lastUpdated}</Text>
+        <Text style={styles.metricsText}>{chair.phone || 'No phone on file'}</Text>
+        <View
+          style={[
+            styles.statusPill,
+            chair.status === 'Active' ? styles.activePill : styles.inactivePill,
+          ]}
+        >
+          <Text
+            style={[
+              styles.statusText,
+              chair.status === 'Active' ? styles.activeText : styles.inactiveText,
+            ]}
+          >
+            {chair.status}
+          </Text>
+        </View>
       </View>
     </Pressable>
   );
@@ -161,69 +114,82 @@ function ProgramChairCard({ chair, onEdit }) {
 export default function SuperAdminProgramChairs() {
   const { chairId, chairEmail } = useLocalSearchParams();
   const [chairs, setChairs] = useState([]);
-  const [departmentsCount, setDepartmentsCount] = useState(0);
+  const [departments, setDepartments] = useState([]);
+  const [pagination, setPagination] = useState({ current: 1, last: 1, total: 0 });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [formChair, setFormChair] = useState(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
 
-  const fetchChairs = useCallback(async (isRefresh = false) => {
+  const fetchChairs = useCallback(async (isRefresh = false, page = 1) => {
     try {
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
+      if (isRefresh) setRefreshing(true);
+      else if (page > 1) setLoadingMore(true);
+      else setLoading(true);
       setError('');
 
       const [chairsRes, deptsRes] = await Promise.all([
-        axiosInstance.get('/admin/program-chairs'),
-        axiosInstance.get('/admin/departments'),
+        axiosInstance.get('/admin/program-chairs', { params: { page } }),
+        axiosInstance.get('/admin/departments', { params: { per_page: 100 } }),
       ]);
 
-      const list = toList(chairsRes.data).map(normalizeChair);
-      const deptsList = toList(deptsRes.data);
-
-      setChairs(list);
-      setDepartmentsCount(deptsRes.data?.meta?.total ?? deptsList.length);
-    } catch (err) {
-      setError(
-        err?.response?.data?.message ||
-          err?.message ||
-          'Hindi ma-load ang program chairs.',
+      const list = toList(chairsRes.data).map(normalizeProgramChair);
+      setChairs((current) =>
+        page === 1
+          ? list
+          : [
+            ...current,
+            ...list.filter((chair) => !current.some((item) => item.id === chair.id)),
+          ],
       );
+      setPagination(toPagination(chairsRes.data));
+      setDepartments(
+        toList(deptsRes.data).map((item) => ({
+          id: item?.id,
+          code: String(item?.department_code ?? '').toUpperCase(),
+          name: item?.department_name ?? '',
+        })),
+      );
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Unable to load program chairs.'));
     } finally {
       setLoading(false);
       setRefreshing(false);
+      setLoadingMore(false);
     }
   }, []);
 
-  useEffect(() => {
-    fetchChairs(false);
-  }, [fetchChairs]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchChairs(false, 1);
+    }, [fetchChairs]),
+  );
 
-  useEffect(() => {
-    if (!chairs.length || formChair) return;
-    if (!chairId && !chairEmail) return;
-
-    const matched = chairs.find(
-      (item) =>
-        (chairId && String(item.id) === String(chairId)) ||
-        (chairEmail &&
-          String(item.email).toLowerCase() === String(chairEmail).toLowerCase()),
-    );
-    if (matched) {
-      setFormChair(matched);
-    }
-  }, [chairs, chairId, chairEmail, formChair]);
+  // Deep links from other screens can target a specific chair.
+  useFocusEffect(
+    useCallback(() => {
+      if (!chairs.length || formChair) return;
+      if (!chairId && !chairEmail) return;
+      const matched = chairs.find(
+        (item) =>
+          (chairId && String(item.id) === String(chairId)) ||
+          (chairEmail &&
+            String(item.email).toLowerCase() === String(chairEmail).toLowerCase()),
+      );
+      if (matched) setFormChair(matched);
+    }, [chairs, chairId, chairEmail, formChair]),
+  );
 
   const visibleChairs = useMemo(() => {
     const query = search.trim().toLowerCase();
+    if (!query) return chairs;
     return chairs.filter((chair) =>
-      `${chair.name} ${chair.email} ${chair.departmentCode} ${chair.departmentName}`
+      `${chair.name} ${chair.email} ${chair.phone} ${chair.departmentCode} ${chair.departmentName}`
         .toLowerCase()
         .includes(query),
     );
@@ -233,75 +199,60 @@ export default function SuperAdminProgramChairs() {
     setFormChair({
       id: null,
       firstName: '',
+      middleName: '',
       lastName: '',
-      name: '',
       email: '',
+      phone: '',
       departmentId: null,
-      departmentCode: '',
-      departmentName: '',
       isNew: true,
     });
   };
 
   const saveChair = async (updatedChair) => {
+    if (saving) return;
     try {
-      const combinedName =
-        updatedChair.name ||
-        [updatedChair.firstName, updatedChair.lastName]
-          .filter(Boolean)
-          .join(' ')
-          .trim();
-
-      const payload = {
-        name: combinedName,
-        first_name: updatedChair.firstName ?? '',
-        last_name: updatedChair.lastName ?? '',
-        email: updatedChair.email,
-        department_id: updatedChair.departmentId ?? null,
-        department_code: updatedChair.departmentCode ?? '',
-        department_name: updatedChair.departmentName ?? '',
-      };
-
-      if (updatedChair.isNew || !updatedChair.id) {
-        await axiosInstance.post('/admin/program-chairs', payload);
+      setSaving(true);
+      if (formChair?.isNew || !formChair?.id) {
+        await createProgramChairAPI(updatedChair);
       } else {
-        await axiosInstance.put(
-          `/admin/program-chairs/${updatedChair.id}`,
-          payload,
-        );
+        await updateProgramChairAPI({ ...updatedChair, id: formChair.id });
       }
-
+      setSaving(false);
       setFormChair(null);
-      await fetchChairs(true);
+      await fetchChairs(true, 1);
     } catch (err) {
-      Alert.alert(
-        'Error',
-        err?.response?.data?.message ||
-          err?.message ||
-          'Hindi na-save ang program chair.',
-      );
+      setSaving(false);
+      Alert.alert('Could not save program chair', apiErrorMessage(err, 'Try again.'));
     }
   };
 
   const confirmDelete = async () => {
-    if (!formChair?.id) {
+    const targetId = formChair?.id;
+    if (!targetId) {
       setDeleteOpen(false);
-      setFormChair(null);
       return;
     }
-
     try {
-      await axiosInstance.delete(`/admin/program-chairs/${formChair.id}`);
+      setSaving(true);
+      await deleteProgramChairAPI(targetId);
+      setSaving(false);
       setDeleteOpen(false);
       setFormChair(null);
-      await fetchChairs(true);
+      await fetchChairs(true, 1);
+      Alert.alert('Program chair deleted', 'The record was removed.');
     } catch (err) {
-      Alert.alert(
-        'Error',
-        err?.response?.data?.message ||
-          err?.message ||
-          'Hindi na-delete ang program chair.',
-      );
+      setSaving(false);
+      setDeleteOpen(false);
+      if (err?.response?.status === 404) {
+        setFormChair(null);
+        await fetchChairs(true, 1);
+        Alert.alert('Already deleted', 'This program chair no longer exists.');
+      } else {
+        Alert.alert(
+          'Could not delete program chair',
+          apiErrorMessage(err, 'Try again.'),
+        );
+      }
     }
   };
 
@@ -315,11 +266,8 @@ export default function SuperAdminProgramChairs() {
       closeForm();
       return;
     }
-    if (router.canGoBack()) {
-      router.back();
-    } else {
-      router.replace('/superadmin/saDashboard');
-    }
+    if (router.canGoBack()) router.back();
+    else router.replace('/superadmin/saDashboard');
   };
 
   return (
@@ -343,11 +291,14 @@ export default function SuperAdminProgramChairs() {
         <View style={styles.formContainer}>
           <ProgramChairForm
             chair={formChair}
+            departments={departments}
             onDelete={() => setDeleteOpen(true)}
             onSave={saveChair}
+            saving={saving}
           />
           {deleteOpen && (
             <ProgramChairDeleteDialog
+              chair={formChair}
               onCancel={() => setDeleteOpen(false)}
               onConfirm={confirmDelete}
             />
@@ -363,7 +314,7 @@ export default function SuperAdminProgramChairs() {
             refreshControl={
               <RefreshControl
                 refreshing={refreshing}
-                onRefresh={() => fetchChairs(true)}
+                onRefresh={() => fetchChairs(true, 1)}
                 colors={[colors.blue]}
                 tintColor={colors.blue}
               />
@@ -372,8 +323,8 @@ export default function SuperAdminProgramChairs() {
             <Text style={styles.eyebrow}>MANAGE DIRECTORY</Text>
             <Text style={styles.title}>Program Chairs</Text>
             <Text style={styles.subtitle}>
-              {chairs.length} Program Chairs across {departmentsCount}{' '}
-              {departmentsCount === 1 ? 'department' : 'departments'}.
+              {chairs.length} of {Math.max(pagination.total, chairs.length)}{' '}
+              {pagination.total === 1 ? 'program chair' : 'program chairs'} loaded.
             </Text>
 
             <View style={styles.searchBox}>
@@ -424,18 +375,38 @@ export default function SuperAdminProgramChairs() {
                   <Text style={styles.errorText}>{error}</Text>
                 </View>
               ) : visibleChairs.length ? (
-                visibleChairs.map((chair) => (
-                  <ProgramChairCard
-                    key={String(chair.id)}
-                    chair={chair}
-                    onEdit={() => setFormChair(chair)}
-                  />
-                ))
+                <>
+                  {visibleChairs.map((chair) => (
+                    <ProgramChairCard
+                      key={String(chair.recordKey)}
+                      chair={chair}
+                      onEdit={() => setFormChair(chair)}
+                    />
+                  ))}
+                  {pagination.current < pagination.last && (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={loadingMore}
+                      onPress={() => fetchChairs(false, pagination.current + 1)}
+                      style={styles.loadMoreButton}
+                    >
+                      {loadingMore ? (
+                        <ActivityIndicator size="small" color={colors.blue} />
+                      ) : (
+                        <Text style={styles.loadMoreText}>
+                          Load more ({pagination.current}/{pagination.last})
+                        </Text>
+                      )}
+                    </Pressable>
+                  )}
+                </>
               ) : (
                 <View style={styles.emptyState}>
                   <Text style={styles.emptyTitle}>No program chairs found</Text>
                   <Text style={styles.emptyDescription}>
-                    Try another name, email, or department.
+                    {chairs.length === 0
+                      ? 'Add a program chair or import a CSV to get started.'
+                      : 'Try another name, email, phone, or department.'}
                   </Text>
                 </View>
               )}
@@ -444,8 +415,13 @@ export default function SuperAdminProgramChairs() {
 
           {templateOpen && (
             <StudentTemplateSheet
+              description="Export a ready-to-fill CSV template for program chair imports."
+              dialogTitle="Save program chairs template"
+              filename="scanfusion_program_chairs_template.csv"
+              headers={PROGRAM_CHAIR_TEMPLATE_HEADERS}
               onClose={() => setTemplateOpen(false)}
-              saveUnavailable
+              sampleRows={PROGRAM_CHAIR_TEMPLATE_ROWS}
+              title="Save program chairs template"
             />
           )}
         </View>
@@ -649,9 +625,26 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
-  updatedText: {
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 9,
+  },
+  activePill: {
+    backgroundColor: colors.activeBackground,
+  },
+  inactivePill: {
+    backgroundColor: '#F1F5F9',
+  },
+  statusText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  activeText: {
+    color: colors.activeText,
+  },
+  inactiveText: {
     color: colors.secondary,
-    fontSize: 12,
   },
   loader: {
     paddingVertical: 20,
@@ -661,6 +654,19 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     textAlign: 'center',
+  },
+  loadMoreButton: {
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: colors.lightBlue,
+    marginBottom: 12,
+  },
+  loadMoreText: {
+    color: colors.blue,
+    fontSize: 13,
+    fontWeight: '700',
   },
   emptyState: {
     padding: 18,

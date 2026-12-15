@@ -1,15 +1,62 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { studentTheme as colors } from './StudentWorkflowShell';
 
-const departments = [
-  { value: 'CCS', label: 'College of Computer Studies' },
-  { value: 'COE', label: 'College of Engineering' },
-  { value: 'CBA', label: 'College of Business Administration' },
-];
 const yearLevels = ['Year 1', 'Year 2', 'Year 3', 'Year 4'];
 const sections = ['Section A', 'Section B', 'Section C'];
+
+export function getDepartmentCode(dept) {
+  return String(
+    dept?.department_code ?? dept?.code ?? dept?.dept_code ?? dept?.value ?? '',
+  )
+    .trim()
+    .toUpperCase();
+}
+
+export function getDepartmentName(dept) {
+  return String(
+    dept?.department_name ??
+      dept?.name ??
+      dept?.dept_name ??
+      dept?.label ??
+      dept?.code ??
+      '',
+  ).trim();
+}
+
+// Accepts raw API rows (department_code/department_name) OR already-built
+// { value, label } options, so it is safe to call on either shape.
+export function toDepartmentOptions(deptList) {
+  return (Array.isArray(deptList) ? deptList : [])
+    .map((dept) => {
+      const value = getDepartmentCode(dept);
+      const label = getDepartmentName(dept) || value;
+      return { value, label };
+    })
+    .filter((item) => item.value);
+}
+
+export function toSectionOptions(sections) {
+  return String(sections || '')
+    .split(',')
+    .map((code) => code.trim().toUpperCase())
+    .filter(Boolean);
+}
+
+export function toSectionCode(sectionValue) {
+  return String(sectionValue || '')
+    .replace(/^Section\s+/i, '')
+    .trim()
+    .toUpperCase();
+}
 
 function FormField({ label, children, large }) {
   return (
@@ -43,6 +90,7 @@ function SelectField({
   disabled,
   onSelect,
   large,
+  emptyLabel,
 }) {
   const [open, setOpen] = useState(false);
 
@@ -70,21 +118,39 @@ function SelectField({
       </Pressable>
       {open && (
         <View style={[styles.selectOptions, large && styles.largeSelectOptions]}>
-          {options.map((option) => (
-            <Pressable
-              key={option.value}
-              accessibilityRole="button"
-              onPress={() => {
-                onSelect(option.value);
-                setOpen(false);
-              }}
-              style={styles.option}
+          {options.length ? (
+            <ScrollView
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              style={styles.optionsScroll}
             >
-              <Text style={[styles.selectText, large && styles.largeSelectText]}>
-                {option.label}
-              </Text>
-            </Pressable>
-          ))}
+              {options.map((option) => (
+                <Pressable
+                  key={option.value}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    onSelect(option.value);
+                    setOpen(false);
+                  }}
+                  style={[styles.option, option.value === value && styles.optionSelected]}
+                >
+                  <Text
+                    style={[
+                      styles.selectText,
+                      large && styles.largeSelectText,
+                      option.value === value && styles.optionSelectedText,
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : (
+            <Text style={styles.emptyOptionsText}>
+              {emptyLabel || 'No options available yet.'}
+            </Text>
+          )}
         </View>
       )}
     </View>
@@ -96,16 +162,39 @@ export default function StudentFormFields({
   onChange,
   large = false,
   verboseDepartment = false,
+  departmentOptions: departmentSource,
+  sectionCodes: sectionSource,
+  sectionHint,
 }) {
+  const departments = useMemo(
+    () => toDepartmentOptions(departmentSource),
+    [departmentSource],
+  );
   const department = departments.find((item) => item.value === values.department);
   const yearOptions = yearLevels.map((value) => ({ value, label: value }));
-  const sectionOptions = sections.map((value) => ({
-    value,
-    label: large ? value.replace('Section ', '') : value,
+  const rawSections = Array.isArray(sectionSource)
+    ? sectionSource
+    : sections.map((value) => value.replace('Section ', ''));
+  // Keep the selected value at the top of the list even if it is not in the
+  // configured set, otherwise the picker opens with nothing highlighted.
+  const knownSections = rawSections.map((code) => toSectionCode(code));
+  const sectionChoices =
+    values.section && !knownSections.includes(toSectionCode(values.section))
+      ? [...rawSections, toSectionCode(values.section)]
+      : rawSections;
+  const sectionOptions = sectionChoices.map((code) => ({
+    value: toSectionCode(code),
+    label: large ? toSectionCode(code) : `Section ${toSectionCode(code)}`,
   }));
-  const departmentOptions = departments.map((item) => ({
+  const selectedSection = toSectionCode(values.section);
+  const sectionDisplayValue = selectedSection
+    ? large
+      ? selectedSection
+      : `Section ${selectedSection}`
+    : values.section;
+  const resolvedDepartmentOptions = departments.map((item) => ({
     value: item.value,
-    label: verboseDepartment ? `${item.value} · ${item.label}` : item.value,
+    label: item.label && item.label !== item.value ? `${item.value} · ${item.label}` : item.value,
   }));
 
   return (
@@ -171,7 +260,8 @@ export default function StudentFormFields({
         }
         label="Department"
         large={large}
-        options={departmentOptions}
+        emptyLabel="Departments are still loading…"
+        options={resolvedDepartmentOptions}
         placeholder="Select department"
         value={values.department}
         onSelect={(value) => {
@@ -192,19 +282,18 @@ export default function StudentFormFields({
         }}
       />
       <SelectField
-        disabled={!values.department || !values.yearLevel}
-        displayValue={
-          large && values.section ? values.section.replace('Section ', '') : values.section
-        }
+        displayValue={sectionDisplayValue}
         label="Section"
         large={large}
+        emptyLabel="No sections configured for this department and year level."
         options={sectionOptions}
         placeholder="Select section"
         value={values.section}
         onSelect={(value) => onChange('section', value)}
       />
       <Text style={[styles.helperText, large && styles.largeHelperText]}>
-        Options follow the selected department and year level.
+        {sectionHint ||
+          'Options follow the selected department and year level.'}
       </Text>
     </View>
   );
@@ -300,10 +389,26 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: colors.white,
   },
+  optionsScroll: {
+    maxHeight: 220,
+  },
+  emptyOptionsText: {
+    color: colors.secondary,
+    fontSize: 12,
+    paddingHorizontal: 11,
+    paddingVertical: 12,
+  },
   option: {
     minHeight: 40,
     justifyContent: 'center',
     paddingHorizontal: 11,
+  },
+  optionSelected: {
+    backgroundColor: colors.lightBlue,
+  },
+  optionSelectedText: {
+    color: colors.blue,
+    fontWeight: '700',
   },
   openField: {
     zIndex: 11,

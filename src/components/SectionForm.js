@@ -10,11 +10,6 @@ import {
 } from 'react-native';
 import { studentTheme as colors } from './StudentWorkflowShell';
 
-const departments = [
-  { code: 'CCS', name: 'College of Computer Studies' },
-  { code: 'COE', name: 'College of Engineering' },
-  { code: 'CBA', name: 'College of Business' },
-];
 const yearLevels = [1, 2, 3, 4];
 
 export default function SectionForm({
@@ -22,6 +17,8 @@ export default function SectionForm({
   existingSections,
   onSave,
   onDelete,
+  departments = [],
+  saving = false,
 }) {
   const [departmentCode, setDepartmentCode] = useState(section.departmentCode || '');
   const [yearLevel, setYearLevel] = useState(
@@ -35,7 +32,7 @@ export default function SectionForm({
   const isNew = section.isNew;
   const department = departments.find((item) => item.code === departmentCode);
   const canSave =
-    departmentCode && yearLevel && sectionLettersInput.trim().length > 0;
+    departmentCode && yearLevel && sectionLettersInput.trim().length > 0 && !saving;
 
   const save = () => {
     const letters = sectionLettersInput

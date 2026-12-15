@@ -1,12 +1,20 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { studentTheme as colors } from './StudentWorkflowShell';
 
-export default function DepartmentForm({ department, onSave, onDelete }) {
-  const [code, setCode] = useState(department.code);
-  const [name, setName] = useState(department.name);
+export default function DepartmentForm({ department, onSave, onDelete, saving = false }) {
+  const [code, setCode] = useState(department.code ?? '');
+  const [name, setName] = useState(department.name ?? '');
   const isNew = department.isNew;
-  const canSave = code.trim().length > 0 && name.trim().length > 0;
+  const canSave = code.trim().length > 0 && name.trim().length > 0 && !saving;
 
   return (
     <View style={styles.body}>
@@ -29,7 +37,9 @@ export default function DepartmentForm({ department, onSave, onDelete }) {
             style={styles.input}
             value={code}
           />
-          <Text style={styles.helperText}>Use a unique code, such as CCS.</Text>
+          <Text style={styles.helperText}>
+            Use a unique code of up to 20 characters, such as BSIT.
+          </Text>
 
           <Text style={[styles.fieldLabel, styles.nameLabel]}>Full department name</Text>
           <TextInput
@@ -62,9 +72,13 @@ export default function DepartmentForm({ department, onSave, onDelete }) {
           onPress={() => onSave({ code: code.trim().toUpperCase(), name: name.trim() })}
           style={[styles.saveButton, !canSave && styles.disabledButton]}
         >
-          <Text style={styles.saveButtonText}>
-            {isNew ? 'Create department' : 'Save changes'}
-          </Text>
+          {saving ? (
+            <ActivityIndicator size="small" color={colors.white} />
+          ) : (
+            <Text style={styles.saveButtonText}>
+              {isNew ? 'Create department' : 'Save changes'}
+            </Text>
+          )}
         </Pressable>
       </View>
     </View>

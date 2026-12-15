@@ -1,14 +1,25 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import {
+  createSectionAPI,
+  deleteSectionAPI,
+  normalizeSection,
+  toList,
+  toPagination,
+  updateSectionAPI,
+} from '../../../api/Manage/manage_sections';
 import SectionActionsSheet from '../../../components/SectionActionsSheet';
 import SectionDeleteDialog from '../../../components/SectionDeleteDialog';
 import SectionForm from '../../../components/SectionForm';
@@ -16,33 +27,26 @@ import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
 import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
+import axiosInstance from '../../../helpers/axiosInstance';
 
-const initialSections = [
-  {
-    id: 'SEC-001',
-    departmentCode: 'CCS',
-    departmentName: 'College of Computer Studies',
-    yearLevel: 2,
-    sectionLetters: ['A', 'B', 'C'],
-    updatedAt: 'Dec 2, 2026',
-  },
-  {
-    id: 'SEC-002',
-    departmentCode: 'COE',
-    departmentName: 'College of Engineering',
-    yearLevel: 3,
-    sectionLetters: ['A', 'B'],
-    updatedAt: 'Nov 25, 2026',
-  },
-  {
-    id: 'SEC-003',
-    departmentCode: 'CBA',
-    departmentName: 'College of Business',
-    yearLevel: 1,
-    sectionLetters: ['A', 'B', 'C'],
-    updatedAt: 'Nov 19, 2026',
-  },
+const SECTION_TEMPLATE_HEADERS = [
+  'department_code',
+  'year_level',
+  'sections',
 ];
+const SECTION_TEMPLATE_ROWS = [
+  ['CCS', '1', 'A, B, C'],
+  ['COE', '2', 'A, B'],
+];
+
+function apiErrorMessage(err, fallback) {
+  const errors = err?.response?.data?.errors;
+  if (errors && typeof errors === 'object') {
+    const first = Object.values(errors).flat().find(Boolean);
+    if (first) return String(first);
+  }
+  return err?.response?.data?.message || err?.message || fallback;
+}
 
 function SectionCard({ section, onOpenActions }) {
   return (
@@ -87,16 +91,74 @@ function SectionCard({ section, onOpenActions }) {
 }
 
 export default function SuperAdminSections() {
-  const [sections, setSections] = useState(initialSections);
+  const [sections, setSections] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
+  const [pagination, setPagination] = useState({ current: 1, last: 1, total: 0 });
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const [screen, setScreen] = useState('list');
+  const [formMode, setFormMode] = useState('edit');
   const [formSection, setFormSection] = useState(null);
-  const [actionSection, setActionSection] = useState(null);
+  const [actionTarget, setActionTarget] = useState(null);
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [dialogAction, setDialogAction] = useState(null);
   const [templateOpen, setTemplateOpen] = useState(false);
 
-  const visibleSections = useMemo(() => {
+  const fetchSections = useCallback(async (isRefresh = false, page = 1) => {
+    try {
+      if (isRefresh) setRefreshing(true);
+      else if (page > 1) setLoadingMore(true);
+      else setLoading(true);
+      setError('');
+
+      const [sectionsRes, deptsRes] = await Promise.all([
+        axiosInstance.get('/admin/department-sections', { params: { page } }),
+        axiosInstance.get('/admin/departments', { params: { per_page: 100 } }),
+      ]);
+
+      const list = toList(sectionsRes.data).map((item, index) => normalizeSection(item, index));
+      setSections((current) =>
+        page === 1
+          ? list
+          : [
+              ...current,
+              ...list.filter(
+                (section) => !current.some((item) => item.id === section.id),
+              ),
+            ],
+      );
+      setPagination(toPagination(sectionsRes.data));
+      setDepartments(
+        toList(deptsRes.data).map((item) => ({
+          id: item?.id,
+          code: String(item?.department_code ?? '').toUpperCase(),
+          name: item?.department_name ?? '',
+        })),
+      );
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Unable to load sections.'));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+      setLoadingMore(false);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchSections(false, 1);
+    }, [fetchSections]),
+  );
+
+  const filteredSections = useMemo(() => {
     const query = search.trim().toLowerCase();
+    if (!query) return sections;
+
     return sections.filter((section) =>
       [
         section.departmentCode,
@@ -109,176 +171,260 @@ export default function SuperAdminSections() {
         .includes(query),
     );
   }, [sections, search]);
-  const totalConfigurations = 24 + sections.length - initialSections.length;
 
   const beginAdd = () => {
+    setFormMode('add');
     setFormSection({
-      id: `SEC-NEW-${Date.now()}`,
+      id: null,
       departmentCode: '',
       departmentName: '',
       yearLevel: '',
       sectionLetters: [],
       isNew: true,
     });
-  };
-
-  const saveSection = (updatedSection) => {
-    const { isNew, ...section } = updatedSection;
-    if (isNew) {
-      setSections((currentSections) => [
-        ...currentSections,
-        { ...section, updatedAt: 'Today' },
-      ]);
-    } else {
-      setSections((currentSections) =>
-        currentSections.map((currentSection) =>
-          currentSection.id === section.id
-            ? { ...currentSection, ...section, updatedAt: 'Today' }
-            : currentSection,
-        ),
-      );
-    }
-    setFormSection(null);
+    setScreen('form');
   };
 
   const beginEdit = (section) => {
+    setActionTarget(section);
     setFormSection(section);
-    setActionSection(null);
+    setFormMode('edit');
     setActionSheetOpen(false);
+    setScreen('form');
   };
 
-  const openDeleteDialog = (section) => {
-    setDeleteTarget(section);
-    setActionSheetOpen(false);
-  };
-
-  const confirmDelete = () => {
-    if (!deleteTarget) return;
-    setSections((currentSections) =>
-      currentSections.filter((section) => section.id !== deleteTarget.id),
-    );
-    if (formSection && formSection.id === deleteTarget.id) {
+  const saveSection = async (updatedSection) => {
+    if (saving) return;
+    try {
+      setSaving(true);
+      if (formMode === 'add' || !updatedSection.id) {
+        await createSectionAPI(updatedSection);
+      } else {
+        await updateSectionAPI(updatedSection);
+      }
+      setSaving(false);
       setFormSection(null);
+      setScreen('list');
+      await fetchSections(true, 1);
+    } catch (err) {
+      setSaving(false);
+      Alert.alert('Could not save section', apiErrorMessage(err, 'Try again.'));
     }
-    setDeleteTarget(null);
   };
 
-  const closeForm = () => {
+  const removeSection = async (section) => {
+    const targetId = section.targetId ?? section.id;
+    try {
+      setSaving(true);
+      await deleteSectionAPI(targetId);
+      setSaving(false);
+      setActionSheetOpen(false);
+      setDialogAction(null);
+      setFormSection(null);
+      setScreen('list');
+      await fetchSections(true, 1);
+      Alert.alert('Section deleted', `${section.departmentCode} Year ${section.yearLevel} was removed.`);
+    } catch (err) {
+      setSaving(false);
+      const status = err?.response?.status;
+      if (status === 409) {
+        Alert.alert(
+          'Still in use',
+          'This section configuration is still assigned to students or subjects. Reassign them before deleting.',
+        );
+      } else if (status === 404) {
+        setDialogAction(null);
+        await fetchSections(true, 1);
+        Alert.alert('Already deleted', 'This section configuration no longer exists.');
+      } else {
+        Alert.alert('Could not delete section', apiErrorMessage(err, 'Try again.'));
+      }
+    }
+  };
+
+  const openActionDialog = (section, action) => {
+    setActionTarget(section);
+    setActionSheetOpen(false);
+    setDialogAction(action);
+  };
+
+  const resolveTarget = () => {
+    if (!actionTarget) return null;
+    return { ...actionTarget, targetId: formSection?.id ?? actionTarget.id };
+  };
+
+  const confirmAction = () => {
+    const target = resolveTarget();
+    if (!target || !dialogAction) return;
+
+    if (dialogAction === 'delete') removeSection(target);
+  };
+
+  const onBackFromForm = () => {
+    if (dialogAction) {
+      setDialogAction(null);
+      return;
+    }
     setFormSection(null);
-    setDeleteTarget(null);
+    setScreen('list');
   };
 
-  return (
-    <StudentWorkflowShell onBack={formSection ? closeForm : undefined}>
-      {formSection ? (
+  if (screen === 'form' && formSection) {
+    return (
+      <StudentWorkflowShell onBack={onBackFromForm}>
         <View style={styles.formContainer}>
           <SectionForm
+            departments={departments}
             existingSections={sections}
-            onDelete={() => openDeleteDialog(formSection)}
+            onDelete={() => openActionDialog(formSection, 'delete')}
             onSave={saveSection}
             section={formSection}
+            saving={saving}
           />
-          {deleteTarget && (
+          {dialogAction && (
             <SectionDeleteDialog
-              onCancel={() => setDeleteTarget(null)}
-              onConfirm={confirmDelete}
+              onCancel={() => setDialogAction(null)}
+              onConfirm={confirmAction}
             />
           )}
         </View>
-      ) : (
-        <View style={styles.listBody}>
-          <ScrollView
-            contentContainerStyle={styles.listContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <Text style={styles.eyebrow}>MANAGE DIRECTORY</Text>
-            <Text style={styles.title}>Sections</Text>
-            <Text style={styles.subtitle}>
-              {totalConfigurations} department and year-level configurations.
-            </Text>
+      </StudentWorkflowShell>
+    );
+  }
 
-            <View style={styles.searchBox}>
-              <Ionicons name="search-outline" size={20} color={colors.secondary} />
-              <TextInput
-                onChangeText={setSearch}
-                placeholder="Search sections"
-                placeholderTextColor={colors.secondary}
-                style={styles.searchInput}
-                value={search}
-              />
-            </View>
+  return (
+    <StudentWorkflowShell>
+      <View style={styles.listBody}>
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => fetchSections(true, 1)}
+              colors={[colors.blue]}
+              tintColor={colors.blue}
+            />
+          }
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.eyebrow}>MANAGE DIRECTORY</Text>
+          <Text style={styles.title}>Sections</Text>
+          <Text style={styles.subtitle}>
+            {sections.length} of {Math.max(pagination.total, sections.length)} department and year-level configurations loaded.
+          </Text>
 
-            <View style={styles.toolbar}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={beginAdd}
-                style={styles.addButton}
-              >
-                <Ionicons name="add" size={18} color={colors.white} />
-                <Text style={styles.addButtonText}>Add</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => router.push('/superadmin/saSectionImport')}
-                style={styles.importButton}
-              >
-                <Text style={styles.importButtonText}>Import CSV</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setTemplateOpen(true)}
-                style={styles.templateButton}
-              >
-                <Text style={styles.templateButtonText}>Template</Text>
-              </Pressable>
-            </View>
+          <View style={styles.searchBox}>
+            <Ionicons name="search-outline" size={20} color={colors.secondary} />
+            <TextInput
+              onChangeText={setSearch}
+              placeholder="Search sections"
+              placeholderTextColor={colors.secondary}
+              style={styles.searchInput}
+              value={search}
+            />
+          </View>
 
-            <View style={styles.sectionList}>
-              {visibleSections.length ? (
-                visibleSections.map((section) => (
+          <View style={styles.toolbar}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={beginAdd}
+              style={styles.addButton}
+            >
+              <Ionicons name="add" size={18} color={colors.white} />
+              <Text style={styles.addButtonText}>Add</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push('/superadmin/saSectionImport')}
+              style={styles.importButton}
+            >
+              <Text style={styles.importButtonText}>Import CSV</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setTemplateOpen(true)}
+              style={styles.templateButton}
+            >
+              <Text style={styles.templateButtonText}>Template</Text>
+            </Pressable>
+          </View>
+
+          <View style={styles.sectionList}>
+            {loading && !refreshing ? (
+              <View style={styles.loaderBox}>
+                <ActivityIndicator size="small" color={colors.blue} />
+              </View>
+            ) : error ? (
+              <Text style={styles.errorState}>{error}</Text>
+            ) : filteredSections.length ? (
+              <>
+                {filteredSections.map((section) => (
                   <SectionCard
-                    key={section.id}
+                    key={String(section.recordKey)}
                     onOpenActions={(target) => {
-                      setActionSection(target);
+                      setActionTarget(target);
                       setActionSheetOpen(true);
                     }}
                     section={section}
                   />
-                ))
-              ) : (
-                <View style={styles.emptyState}>
-                  <Text style={styles.emptyTitle}>No sections found</Text>
-                  <Text style={styles.emptyDescription}>
-                    Try another department, year level, or section letter.
-                  </Text>
-                </View>
-              )}
-            </View>
-          </ScrollView>
+                ))}
+                {pagination.current < pagination.last && (
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={loadingMore}
+                    onPress={() => fetchSections(false, pagination.current + 1)}
+                    style={styles.loadMoreButton}
+                  >
+                    {loadingMore ? (
+                      <ActivityIndicator size="small" color={colors.blue} />
+                    ) : (
+                      <Text style={styles.loadMoreText}>
+                        Load more ({pagination.current}/{pagination.last})
+                      </Text>
+                    )}
+                  </Pressable>
+                )}
+              </>
+            ) : (
+              <View style={styles.emptyState}>
+                <Text style={styles.emptyTitle}>No sections found</Text>
+                <Text style={styles.emptyDescription}>
+                  {sections.length === 0
+                    ? 'Add a section or import a CSV to get started.'
+                    : 'Try another department, year level, or section letter.'}
+                </Text>
+              </View>
+            )}
+          </View>
+        </ScrollView>
 
-          {actionSheetOpen && actionSection && (
-            <SectionActionsSheet
-              onClose={() => setActionSheetOpen(false)}
-              onDelete={() => openDeleteDialog(actionSection)}
-              onEdit={() => beginEdit(actionSection)}
-              section={actionSection}
-            />
-          )}
-          {deleteTarget && (
-            <SectionDeleteDialog
-              onCancel={() => setDeleteTarget(null)}
-              onConfirm={confirmDelete}
-            />
-          )}
-          {templateOpen && (
-            <StudentTemplateSheet
-              onClose={() => setTemplateOpen(false)}
-              saveUnavailable
-            />
-          )}
-        </View>
-      )}
+        {actionSheetOpen && actionTarget && (
+          <SectionActionsSheet
+            onClose={() => setActionSheetOpen(false)}
+            onDelete={() => openActionDialog(actionTarget, 'delete')}
+            onEdit={() => beginEdit(actionTarget)}
+            section={actionTarget}
+          />
+        )}
+        {dialogAction && (
+          <SectionDeleteDialog
+            onCancel={() => setDialogAction(null)}
+            onConfirm={confirmAction}
+          />
+        )}
+        {templateOpen && (
+          <StudentTemplateSheet
+            description="Export a ready-to-fill CSV template for section imports."
+            dialogTitle="Save sections template"
+            filename="scanfusion_sections_template.csv"
+            headers={SECTION_TEMPLATE_HEADERS}
+            onClose={() => setTemplateOpen(false)}
+            sampleRows={SECTION_TEMPLATE_ROWS}
+            title="Save sections template"
+          />
+        )}
+      </View>
     </StudentWorkflowShell>
   );
 }
@@ -461,6 +607,30 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginTop: 6,
     textAlign: 'center',
+  },
+  loaderBox: {
+    paddingVertical: 24,
+    alignItems: 'center',
+  },
+  errorState: {
+    color: '#B91C1C',
+    fontSize: 13,
+    fontWeight: '600',
+    paddingVertical: 20,
+    textAlign: 'center',
+  },
+  loadMoreButton: {
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: colors.lightBlue,
+    marginTop: 4,
+  },
+  loadMoreText: {
+    color: colors.blue,
+    fontSize: 13,
+    fontWeight: '700',
   },
   formContainer: {
     flex: 1,

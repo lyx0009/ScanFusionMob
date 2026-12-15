@@ -1,22 +1,28 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
-import StudentFiltersSheet from '../../../components/StudentFiltersSheet';
+import { deactivateStudentAPI } from '../../../api/Archive/archive_students';
 import StudentActionsSheet from '../../../components/StudentActionsSheet';
 import StudentDeactivateDialog from '../../../components/StudentDeactivateDialog';
 import StudentEditForm from '../../../components/StudentEditForm';
+import { toDepartmentOptions } from '../../../components/StudentFormFields';
+import StudentFiltersSheet from '../../../components/StudentFiltersSheet';
 import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
 import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
+import axiosInstance from '../../../helpers/axiosInstance';
 
 const initialFilters = {
   department: 'All departments',
@@ -25,44 +31,57 @@ const initialFilters = {
   status: 'All',
 };
 
-const initialStudents = [
-  {
-    name: 'Alyssa Mendoza',
-    firstName: 'Alyssa',
-    middleName: 'Marie',
-    lastName: 'Mendoza',
-    id: 'STU-2026-0142',
-    email: 'a.mendoza@student.scanfusion.edu',
-    department: 'CCS',
-    yearLevel: 'Year 2',
-    section: 'Section A',
-    status: 'Active',
-  },
-  {
-    name: 'Marco Villanueva',
-    firstName: 'Marco',
-    middleName: '',
-    lastName: 'Villanueva',
-    id: 'STU-2025-0184',
-    email: 'm.villanueva@student.scanfusion.edu',
-    department: 'COE',
-    yearLevel: 'Year 3',
-    section: 'Section B',
-    status: 'Inactive',
-  },
-  {
-    name: 'Ina Flores',
-    firstName: 'Ina',
-    middleName: '',
-    lastName: 'Flores',
-    id: 'STU-2025-0240',
-    email: 'i.flores@student.scanfusion.edu',
-    department: 'CBA',
-    yearLevel: 'Year 2',
-    section: 'Section A',
-    status: 'Inactive',
-  },
-];
+function toStudentList(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.data)) return payload.data;
+  return [];
+}
+
+function normalizeStudent(item, index) {
+  const firstName = item?.first_name ?? item?.firstName ?? '';
+  const middleName = item?.middle_name ?? item?.middleName ?? '';
+  const lastName = item?.last_name ?? item?.lastName ?? '';
+  const fullName =
+    item?.name ||
+    [firstName, middleName, lastName].filter(Boolean).join(' ') ||
+    'Student';
+
+  const rawStatus = String(item?.status ?? 'Active').toLowerCase();
+  const status = rawStatus === 'inactive' ? 'Inactive' : 'Active';
+
+  const deptObj =
+    item?.department && typeof item.department === 'object'
+      ? item.department
+      : null;
+
+  return {
+    recordId: item?.id ?? null,
+    id: item?.student_id ?? item?.studentId ?? String(item?.id ?? `STU-${index}`),
+    name: fullName,
+    firstName,
+    middleName,
+    lastName,
+    email: item?.email ?? '',
+    department:
+      item?.department_code ??
+      deptObj?.department_code ??
+      deptObj?.code ??
+      (typeof item?.department === 'string' ? item.department : ''),
+    departmentId: item?.department_id ?? deptObj?.id ?? null,
+    yearLevel: item?.year_level ?? item?.yearLevel ?? '',
+    section: item?.section ?? '',
+    status,
+  };
+}
+
+function toPagination(payload) {
+  const meta = payload?.meta;
+  return {
+    current: Number(meta?.current_page ?? 1),
+    last: Number(meta?.last_page ?? 1),
+    total: Number(meta?.total ?? 0),
+  };
+}
 
 function StudentCard({ student, onMore }) {
   const isActive = student.status === 'Active';
@@ -101,7 +120,12 @@ function StudentCard({ student, onMore }) {
 }
 
 export default function SuperAdminStudents() {
-  const [students, setStudents] = useState(initialStudents);
+  const [students, setStudents] = useState([]);
+  const [departments, setDepartments] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [filters, setFilters] = useState(initialFilters);
   const [appliedFilters, setAppliedFilters] = useState(initialFilters);
@@ -110,6 +134,56 @@ export default function SuperAdminStudents() {
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [editingStudent, setEditingStudent] = useState(null);
   const [deactivatingStudent, setDeactivatingStudent] = useState(null);
+  const [pagination, setPagination] = useState({ current: 1, last: 1, total: 0 });
+  const [loadingMore, setLoadingMore] = useState(false);
+
+  const fetchStudents = useCallback(async (isRefresh = false, targetPage = 1) => {
+    try {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else if (targetPage > 1) {
+        setLoadingMore(true);
+      } else {
+        setLoading(true);
+      }
+      setError('');
+
+      const [studentsRes, deptsRes] = await Promise.all([
+        axiosInstance.get('/admin/students', { params: { page: targetPage } }),
+        axiosInstance.get('/admin/departments'),
+      ]);
+      const list = toStudentList(studentsRes.data).map(normalizeStudent);
+      setStudents((current) => {
+        if (targetPage === 1) return list;
+        const seen = new Set(current.map((student) => student.recordId));
+        return [...current, ...list.filter((student) => !seen.has(student.recordId))];
+      });
+      setPagination(toPagination(studentsRes.data));
+      setDepartments(toStudentList(deptsRes.data));
+    } catch (err) {
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Unable to load students.',
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+      setLoadingMore(false);
+    }
+  }, []);
+
+  const loadMore = () => {
+    if (loading || refreshing || loadingMore) return;
+    if (pagination.current >= pagination.last) return;
+    fetchStudents(false, pagination.current + 1);
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchStudents(false, 1);
+    }, [fetchStudents]),
+  );
 
   const visibleStudents = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -118,7 +192,7 @@ export default function SuperAdminStudents() {
       const matchesSearch =
         !query ||
         [student.name, student.id, student.email].some((value) =>
-          value.toLowerCase().includes(query),
+          String(value || '').toLowerCase().includes(query),
         );
       const matchesDepartment =
         appliedFilters.department === 'All departments' ||
@@ -142,20 +216,84 @@ export default function SuperAdminStudents() {
     });
   }, [appliedFilters, search, students]);
 
+  const handleSaveEdit = async (updatedStudent) => {
+    if (saving) return;
+
+    const targetId = editingStudent?.recordId ?? editingStudent?.id;
+    const matchedDepartment = departments.find(
+      (dept) =>
+        String(dept?.department_code ?? dept?.code ?? '')
+          .trim()
+          .toUpperCase() ===
+        String(updatedStudent.department ?? '').trim().toUpperCase(),
+    );
+    const departmentId =
+      matchedDepartment?.id ?? editingStudent?.departmentId ?? null;
+
+    if (!departmentId) {
+      Alert.alert(
+        'Department unavailable',
+        'Re-select the department from the list before saving.',
+      );
+      return;
+    }
+
+    try {
+      setSaving(true);
+      await axiosInstance.put(`/admin/students/${encodeURIComponent(targetId)}`, {
+        student_id: updatedStudent.id ?? editingStudent?.id,
+        first_name: updatedStudent.firstName,
+        middle_name: updatedStudent.middleName || null,
+        last_name: updatedStudent.lastName,
+        email: updatedStudent.email,
+        department_id: departmentId,
+        year_level: updatedStudent.yearLevel,
+        section: updatedStudent.section,
+      });
+
+      setEditingStudent(null);
+      await fetchStudents(true, 1);
+    } catch (err) {
+      Alert.alert(
+        'Update Failed',
+        err?.response?.data?.message ||
+          err?.message ||
+          'Unable to update student record.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmDeactivate = async () => {
+    if (!deactivatingStudent || saving) return;
+
+    const targetId = deactivatingStudent.recordId ?? deactivatingStudent.id;
+    try {
+      setSaving(true);
+      await deactivateStudentAPI(targetId);
+      setDeactivatingStudent(null);
+      await fetchStudents(true, 1);
+    } catch (err) {
+      Alert.alert(
+        'Deactivate Failed',
+        err?.response?.data?.message ||
+          err?.message ||
+          'Unable to deactivate student.',
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <StudentWorkflowShell
       onBack={editingStudent ? () => setEditingStudent(null) : undefined}
     >
       {editingStudent ? (
         <StudentEditForm
-          onSave={(updatedStudent) => {
-            setStudents((currentStudents) =>
-              currentStudents.map((student) =>
-                student.id === editingStudent.id ? updatedStudent : student,
-              ),
-            );
-            setEditingStudent(null);
-          }}
+          departmentOptions={toDepartmentOptions(departments)}
+          onSave={handleSaveEdit}
           student={editingStudent}
         />
       ) : (
@@ -163,11 +301,22 @@ export default function SuperAdminStudents() {
           <ScrollView
             contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled"
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => fetchStudents(true, 1)}
+                colors={[colors.blue]}
+                tintColor={colors.blue}
+              />
+            }
             showsVerticalScrollIndicator={false}
           >
             <Text style={styles.eyebrow}>MANAGE DIRECTORY</Text>
             <Text style={styles.title}>Students</Text>
-            <Text style={styles.subtitle}>1,284 active students across 6 departments.</Text>
+            <Text style={styles.subtitle}>
+              {students.length} of {Math.max(pagination.total, students.length)}{' '}
+              {pagination.total === 1 ? 'student' : 'students'} loaded.
+            </Text>
 
             <View style={styles.searchRow}>
               <View style={styles.searchField}>
@@ -228,21 +377,48 @@ export default function SuperAdminStudents() {
             </Pressable>
 
             <View style={styles.studentList}>
-              {visibleStudents.map((student) => (
-                <StudentCard
-                  key={student.id}
-                  onMore={() => setSelectedStudent(student)}
-                  student={student}
-                />
-              ))}
-              {visibleStudents.length === 0 && (
-                <Text style={styles.emptyState}>No students match these filters.</Text>
+              {loading && !refreshing ? (
+                <View style={styles.loaderBox}>
+                  <ActivityIndicator size="small" color={colors.blue} />
+                </View>
+              ) : error ? (
+                <Text style={styles.errorState}>{error}</Text>
+              ) : (
+                <>
+                  {visibleStudents.map((student) => (
+                    <StudentCard
+                      key={String(student.recordId ?? student.id)}
+                      onMore={() => setSelectedStudent(student)}
+                      student={student}
+                    />
+                  ))}
+                  {visibleStudents.length === 0 && (
+                    <Text style={styles.emptyState}>No students match these filters.</Text>
+                  )}
+                  {pagination.current < pagination.last && (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={loadingMore}
+                      onPress={loadMore}
+                      style={styles.loadMoreButton}
+                    >
+                      {loadingMore ? (
+                        <ActivityIndicator size="small" color={colors.blue} />
+                      ) : (
+                        <Text style={styles.loadMoreText}>
+                          Load more ({pagination.current}/{pagination.last})
+                        </Text>
+                      )}
+                    </Pressable>
+                  )}
+                </>
               )}
             </View>
           </ScrollView>
 
           {filtersVisible && (
             <StudentFiltersSheet
+              departments={departments}
               filters={filters}
               onApply={() => {
                 setAppliedFilters(filters);
@@ -278,16 +454,7 @@ export default function SuperAdminStudents() {
           {deactivatingStudent && (
             <StudentDeactivateDialog
               onCancel={() => setDeactivatingStudent(null)}
-              onConfirm={() => {
-                setStudents((currentStudents) =>
-                  currentStudents.map((student) =>
-                    student.id === deactivatingStudent.id
-                      ? { ...student, status: 'Inactive' }
-                      : student,
-                  ),
-                );
-                setDeactivatingStudent(null);
-              }}
+              onConfirm={handleConfirmDeactivate}
             />
           )}
         </View>
@@ -499,10 +666,35 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 8,
   },
+  loaderBox: {
+    paddingVertical: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  errorState: {
+    color: '#B91C1C',
+    fontSize: 13,
+    fontWeight: '600',
+    paddingVertical: 20,
+    textAlign: 'center',
+  },
   emptyState: {
     color: colors.secondary,
     fontSize: 13,
     paddingVertical: 20,
     textAlign: 'center',
+  },
+  loadMoreButton: {
+    minHeight: 46,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 12,
+    backgroundColor: colors.lightBlue,
+    marginTop: 4,
+  },
+  loadMoreText: {
+    color: colors.blue,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

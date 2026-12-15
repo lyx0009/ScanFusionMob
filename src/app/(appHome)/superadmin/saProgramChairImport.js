@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
+import { router } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -9,80 +10,208 @@ import {
   Text,
   View,
 } from 'react-native';
-import CsvFilePickerSheet from '../../../components/CsvFilePickerSheet';
 import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
 import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
 import axiosInstance from '../../../helpers/axiosInstance';
+import { pickCsvFile } from '../../../helpers/csv';
 
-function extractFileMeta(picked) {
-  if (!picked) return { name: '', uri: '', mimeType: 'text/csv' };
-  if (typeof picked === 'string') {
-    return { name: picked, uri: '', mimeType: 'text/csv' };
+const REQUIRED_COLUMNS = ['first_name', 'last_name', 'email', 'department_code'];
+const OPTIONAL_COLUMNS = ['middle_name', 'phone'];
+
+const TEMPLATE_HEADERS = [
+  'first_name',
+  'middle_name',
+  'last_name',
+  'email',
+  'phone',
+  'department_code',
+];
+const TEMPLATE_ROWS = [
+  ['Ana', 'B.', 'Reyes', 'a.reyes@scanfusion.edu', '09175550101', 'BSIT'],
+  ['Luis', '', 'Mendoza', 'l.mendoza@scanfusion.edu', '09175550102', 'BIT'],
+];
+
+function toList(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (Array.isArray(payload?.data)) return payload.data;
+  return [];
+}
+
+function firstValidationMessage(err) {
+  const errors = err?.response?.data?.errors;
+  if (errors && typeof errors === 'object') {
+    const message = Object.values(errors).flat().find(Boolean);
+    if (message) return String(message);
   }
-  return {
-    name: picked.name || picked.fileName || 'program_chairs.csv',
-    uri: picked.uri || '',
-    mimeType: picked.mimeType || 'text/csv',
-  };
+  return err?.response?.data?.message || err?.message || 'The server rejected this row.';
 }
 
 export default function SuperAdminProgramChairImport() {
   const [templateOpen, setTemplateOpen] = useState(false);
-  const [filePickerOpen, setFilePickerOpen] = useState(false);
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [uploading, setUploading] = useState(false);
+  const [departments, setDepartments] = useState([]);
+  const [existingEmails, setExistingEmails] = useState(null);
+  const [referenceError, setReferenceError] = useState('');
+  const [file, setFile] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [results, setResults] = useState(null);
 
-  const fileMeta = extractFileMeta(selectedFile);
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const [deptsResult, chairsResult] = await Promise.allSettled([
+        axiosInstance.get('/admin/departments', { params: { per_page: 100 } }),
+        axiosInstance.get('/admin/program-chairs', { params: { per_page: 100 } }),
+      ]);
+      if (!active) return;
 
-  const handleImportCsv = async () => {
-    if (!fileMeta.name || uploading) return;
+      if (deptsResult.status === 'fulfilled') {
+        setDepartments(
+          toList(deptsResult.value.data).map((item) => ({
+            id: item?.id,
+            code: String(item?.department_code ?? '').toUpperCase(),
+          })),
+        );
+      }
+      if (chairsResult.status === 'fulfilled') {
+        setExistingEmails(
+          new Set(
+            toList(chairsResult.value.data)
+              .map((chair) => String(chair?.email ?? '').trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        );
+      }
+      if (
+        deptsResult.status === 'rejected' ||
+        chairsResult.status === 'rejected'
+      ) {
+        setReferenceError(
+          'Could not load departments or existing chairs, so some checks were skipped.',
+        );
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
-    if (!fileMeta.uri) {
-      Alert.alert(
-        'File URI Missing',
-        'Ang napiling file ay walang device file URI (mock selection lang). Ikonekta ang expo-document-picker sa CsvFilePickerSheet para maipadala ang aktwal na .csv file sa Laravel.',
-      );
+  const departmentByCode = useMemo(() => {
+    const map = new Map();
+    departments.forEach((department) => {
+      if (department.code) map.set(department.code, department);
+    });
+    return map;
+  }, [departments]);
+
+  const validateRecords = (records) => {
+    const seenEmails = new Set();
+    return records.map((record, index) => {
+      const rowNumber = index + 2;
+      const problems = [];
+
+      REQUIRED_COLUMNS.forEach((column) => {
+        if (!String(record[column] ?? '').trim()) problems.push(`missing ${column}`);
+      });
+
+      const email = String(record.email ?? '').trim();
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        problems.push('email is not a valid address');
+      }
+      if (email && seenEmails.has(email.toLowerCase())) {
+        problems.push(`duplicate email "${email}" in this file`);
+      }
+      if (email && existingEmails?.has(email.toLowerCase())) {
+        problems.push(`"${email}" is already a program chair`);
+      }
+      if (email) seenEmails.add(email.toLowerCase());
+
+      const code = String(record.department_code ?? '').trim().toUpperCase();
+      const department = departmentByCode.get(code);
+      if (code && !department) problems.push(`unknown department_code "${code}"`);
+
+      return {
+        rowNumber,
+        firstName: String(record.first_name ?? '').trim(),
+        lastName: String(record.last_name ?? '').trim(),
+        email,
+        code,
+        problems,
+        valid: problems.length === 0,
+        payload: {
+          first_name: String(record.first_name ?? '').trim(),
+          middle_name: String(record.middle_name ?? '').trim() || null,
+          last_name: String(record.last_name ?? '').trim(),
+          email,
+          phone: String(record.phone ?? '').trim() || null,
+          department_id: department?.id ?? null,
+        },
+      };
+    });
+  };
+
+  const handlePickFile = async () => {
+    try {
+      const picked = await pickCsvFile();
+      if (!picked) return;
+
+      if (!picked.headers.length) {
+        Alert.alert('Empty file', 'The selected CSV has no readable content.');
+        return;
+      }
+
+      if (!picked.headers.includes('first_name')) {
+        Alert.alert(
+          'Wrong template',
+          'This file does not look like a program chairs CSV. Use the program chairs template.',
+        );
+        return;
+      }
+
+      setResults(null);
+      setFile({ name: picked.name, rows: validateRecords(picked.records) });
+    } catch (err) {
+      Alert.alert('Could not read file', err?.message || 'Try another CSV file.');
+    }
+  };
+
+  const runImport = async () => {
+    if (!file || importing) return;
+
+    const validRows = file.rows.filter((row) => row.valid);
+    if (!validRows.length) {
+      Alert.alert('Nothing to import', 'Fix the invalid rows and pick the file again.');
       return;
     }
 
-    try {
-      setUploading(true);
-      const formData = new FormData();
-      formData.append('file', {
-        uri: fileMeta.uri,
-        name: fileMeta.name,
-        type: fileMeta.mimeType,
-      });
+    setImporting(true);
+    setProgress({ done: 0, total: validRows.length });
 
-      const res = await axiosInstance.post(
-        '/admin/program-chairs/import',
-        formData,
-        {
-          headers: {
-            'Content-Type': 'multipart/form-data',
-          },
-        },
-      );
+    const outcome = { created: 0, failed: [] };
 
-      Alert.alert(
-        'Import Complete',
-        res?.data?.message ||
-          `Na-upload at na-import na ang ${fileMeta.name}.`,
-      );
-      setSelectedFile(null);
-    } catch (err) {
-      Alert.alert(
-        'Import Failed',
-        err?.response?.data?.message ||
-          err?.message ||
-          'Hindi na-import ang CSV file.',
-      );
-    } finally {
-      setUploading(false);
+    for (let i = 0; i < validRows.length; i += 1) {
+      const row = validRows[i];
+      try {
+        await axiosInstance.post('/admin/program-chairs', row.payload);
+        outcome.created += 1;
+      } catch (err) {
+        outcome.failed.push({
+          rowNumber: row.rowNumber,
+          message: firstValidationMessage(err),
+        });
+      }
+      setProgress({ done: i + 1, total: validRows.length });
     }
+
+    setImporting(false);
+    setResults(outcome);
   };
+
+  const totalRows = file?.rows?.length ?? 0;
+  const validCount = file?.rows?.filter((row) => row.valid).length ?? 0;
+  const invalidCount = totalRows - validCount;
 
   return (
     <StudentWorkflowShell>
@@ -97,6 +226,8 @@ export default function SuperAdminProgramChairImport() {
             Upload a CSV to add program chairs to ScanFusion.
           </Text>
 
+          {referenceError ? <Text style={styles.warning}>{referenceError}</Text> : null}
+
           <View style={styles.requiredCard}>
             <View style={styles.documentIcon}>
               <Ionicons
@@ -106,12 +237,14 @@ export default function SuperAdminProgramChairImport() {
               />
             </View>
             <Text style={styles.cardTitle}>Required columns</Text>
-            <Text style={styles.columnNames}>
-              first_name{'  ·  '}last_name{'  ·  '}email{'  ·  '}department_code
-            </Text>
+            <Text style={styles.columnNames}>{REQUIRED_COLUMNS.join('  ·  ')}</Text>
+            <View style={styles.optionalNote}>
+              <Text style={styles.optionalTitle}>Optional columns</Text>
+              <Text style={styles.optionalText}>{OPTIONAL_COLUMNS.join(' and ')}</Text>
+            </View>
             <Text style={styles.instructions}>
-              Use one valid department code per chair. Emails must not duplicate
-              an existing chair or another row.
+              Use one valid department code per chair. Emails must not duplicate an
+              existing chair or another row.
             </Text>
           </View>
 
@@ -131,54 +264,123 @@ export default function SuperAdminProgramChairImport() {
             <Text style={styles.fileDescription}>
               Select a .csv file from your device.
             </Text>
-            {fileMeta.name ? (
-              <View style={styles.selectedFile}>
-                <Ionicons
-                  name="document-attach-outline"
-                  size={17}
-                  color={colors.activeText}
-                />
-                <Text style={styles.selectedFileText}>{fileMeta.name}</Text>
-              </View>
-            ) : null}
             <Pressable
               accessibilityRole="button"
-              onPress={() => setFilePickerOpen(true)}
-              style={styles.browseButton}
+              disabled={importing}
+              onPress={handlePickFile}
+              style={[styles.browseButton, importing && styles.disabledButton]}
             >
-              <Text style={styles.browseButtonText}>Browse files</Text>
+              <Text style={styles.browseButtonText}>
+                {file ? 'Choose another file' : 'Browse files'}
+              </Text>
             </Pressable>
+          </View>
 
-            {fileMeta.name ? (
+          {file ? (
+            <View style={styles.fileCard}>
+              <Text style={styles.previewName}>{file.name}</Text>
+              <Text style={styles.previewSubtext}>
+                {totalRows} {totalRows === 1 ? 'row' : 'rows'} · {validCount} ready ·{' '}
+                {invalidCount} with issues
+              </Text>
+
+              <View style={styles.rowList}>
+                {file.rows.map((row) => (
+                  <View
+                    key={`row-${row.rowNumber}`}
+                    style={[styles.rowItem, !row.valid && styles.rowItemInvalid]}
+                  >
+                    <View style={styles.rowHeading}>
+                      <Ionicons
+                        name={row.valid ? 'checkmark-circle' : 'alert-circle'}
+                        size={17}
+                        color={row.valid ? '#15803D' : '#B91C1C'}
+                      />
+                      <Text style={styles.rowTitle}>
+                        Row {row.rowNumber} ·{' '}
+                        {[row.firstName, row.lastName].filter(Boolean).join(' ') ||
+                          'Unnamed'}
+                      </Text>
+                    </View>
+                    {row.valid ? (
+                      <Text style={styles.rowOk}>
+                        {row.code} · {row.email}
+                      </Text>
+                    ) : (
+                      <Text style={styles.rowProblems}>{row.problems.join(' · ')}</Text>
+                    )}
+                  </View>
+                ))}
+              </View>
+
               <Pressable
                 accessibilityRole="button"
-                disabled={uploading}
-                onPress={handleImportCsv}
-                style={[styles.uploadButton, uploading && styles.disabledButton]}
+                disabled={importing || validCount === 0}
+                onPress={runImport}
+                style={[
+                  styles.uploadButton,
+                  (importing || validCount === 0) && styles.disabledButton,
+                ]}
               >
-                {uploading ? (
-                  <ActivityIndicator size="small" color={colors.white} />
+                {importing ? (
+                  <View style={styles.importingRow}>
+                    <ActivityIndicator size="small" color={colors.white} />
+                    <Text style={styles.uploadButtonText}>
+                      Importing {progress.done}/{progress.total}…
+                    </Text>
+                  </View>
                 ) : (
-                  <Text style={styles.uploadButtonText}>Import CSV now</Text>
+                  <Text style={styles.uploadButtonText}>
+                    Import {validCount}{' '}
+                    {validCount === 1 ? 'program chair' : 'program chairs'}
+                  </Text>
                 )}
               </Pressable>
-            ) : null}
-          </View>
+            </View>
+          ) : null}
+
+          {results ? (
+            <View
+              style={[
+                styles.resultCard,
+                results.failed.length ? styles.resultCardWarn : styles.resultCardOk,
+              ]}
+            >
+              <Text style={styles.resultTitle}>
+                {results.created}{' '}
+                {results.created === 1 ? 'program chair' : 'program chairs'} added
+              </Text>
+              {results.failed.length ? (
+                <View style={styles.rowList}>
+                  {results.failed.map((failure) => (
+                    <Text key={`fail-${failure.rowNumber}`} style={styles.rowProblems}>
+                      Row {failure.rowNumber}: {failure.message}
+                    </Text>
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.resultOkText}>Every valid row was created.</Text>
+              )}
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.back()}
+                style={styles.uploadButton}
+              >
+                <Text style={styles.uploadButtonText}>Back to program chairs</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </ScrollView>
 
         {templateOpen && (
           <StudentTemplateSheet
+            description="Export a ready-to-fill CSV template for program chair imports."
+            dialogTitle="Save program chairs template"
+            filename="scanfusion_program_chairs_template.csv"
+            headers={TEMPLATE_HEADERS}
             onClose={() => setTemplateOpen(false)}
-            saveUnavailable
-          />
-        )}
-        {filePickerOpen && (
-          <CsvFilePickerSheet
-            onClose={() => setFilePickerOpen(false)}
-            onSelect={(pickedFile) => {
-              setSelectedFile(pickedFile);
-              setFilePickerOpen(false);
-            }}
+            sampleRows={TEMPLATE_ROWS}
+            title="Save program chairs template"
           />
         )}
       </View>
@@ -189,6 +391,7 @@ export default function SuperAdminProgramChairImport() {
 const styles = StyleSheet.create({
   body: {
     flex: 1,
+    backgroundColor: colors.background,
   },
   content: {
     paddingHorizontal: 19,
@@ -212,6 +415,13 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
     marginTop: 4,
+  },
+  warning: {
+    color: '#8B5700',
+    fontSize: 12,
+    fontWeight: '700',
+    paddingVertical: 8,
+    marginTop: 6,
   },
   requiredCard: {
     padding: 15,
@@ -241,6 +451,22 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     fontWeight: '700',
     marginTop: 9,
+  },
+  optionalNote: {
+    padding: 11,
+    borderRadius: 11,
+    backgroundColor: colors.background,
+    marginTop: 10,
+  },
+  optionalTitle: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  optionalText: {
+    color: colors.secondary,
+    fontSize: 12,
+    marginTop: 3,
   },
   instructions: {
     color: colors.secondary,
@@ -282,21 +508,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     marginTop: 8,
   },
-  selectedFile: {
-    minHeight: 40,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderRadius: 10,
-    backgroundColor: colors.activeBackground,
-    marginTop: 11,
-  },
-  selectedFileText: {
-    color: colors.activeText,
-    fontSize: 13,
-    fontWeight: '700',
-  },
   browseButton: {
     minHeight: 48,
     alignItems: 'center',
@@ -316,14 +527,90 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 12,
     backgroundColor: colors.navy,
-    marginTop: 10,
-  },
-  disabledButton: {
-    opacity: 0.6,
+    marginTop: 12,
   },
   uploadButtonText: {
     color: colors.white,
     fontSize: 14,
     fontWeight: '800',
+  },
+  disabledButton: {
+    opacity: 0.6,
+  },
+  importingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  previewName: {
+    color: colors.text,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  previewSubtext: {
+    color: colors.secondary,
+    fontSize: 12,
+    marginTop: 2,
+  },
+  rowList: {
+    gap: 8,
+    marginTop: 12,
+  },
+  rowItem: {
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: '#F0FDF4',
+  },
+  rowItemInvalid: {
+    backgroundColor: '#FEF2F2',
+  },
+  rowHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  rowTitle: {
+    flex: 1,
+    color: colors.text,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  rowOk: {
+    color: colors.secondary,
+    fontSize: 12,
+    marginTop: 3,
+    marginLeft: 23,
+  },
+  rowProblems: {
+    color: '#B91C1C',
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 3,
+    marginLeft: 23,
+  },
+  resultCard: {
+    padding: 14,
+    borderWidth: 1,
+    borderRadius: 16,
+    marginTop: 14,
+  },
+  resultCardOk: {
+    borderColor: '#BBF7D0',
+    backgroundColor: '#F0FDF4',
+  },
+  resultCardWarn: {
+    borderColor: '#FDE68A',
+    backgroundColor: '#FFFBEB',
+  },
+  resultTitle: {
+    color: colors.text,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  resultOkText: {
+    color: '#15803D',
+    fontSize: 13,
+    marginTop: 6,
   },
 });
