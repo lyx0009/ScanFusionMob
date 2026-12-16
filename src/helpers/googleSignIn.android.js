@@ -1,7 +1,6 @@
 import {
   GoogleOneTapSignIn,
   isCancelledResponse,
-  isNoSavedCredentialFoundResponse,
   isSuccessResponse,
 } from 'react-native-nitro-google-signin';
 
@@ -18,13 +17,7 @@ export async function signInWithGoogle() {
 
   await GoogleOneTapSignIn.checkPlayServices();
 
-  let response = await GoogleOneTapSignIn.signIn();
-  if (isNoSavedCredentialFoundResponse(response)) {
-    response = await GoogleOneTapSignIn.createAccount();
-  }
-  if (isNoSavedCredentialFoundResponse(response)) {
-    response = await GoogleOneTapSignIn.presentExplicitSignIn();
-  }
+  const response = await GoogleOneTapSignIn.presentExplicitSignIn();
   if (isCancelledResponse(response)) {
     return null;
   }

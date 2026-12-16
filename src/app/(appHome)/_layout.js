@@ -7,6 +7,7 @@ export default function AppHomeLayout() {
       screenOptions={{ headerShown: false, animation: 'slide_from_right' }}
     >
       <Stack.Screen name="programchair/dashboard" />
+      <Stack.Screen name="instructor/dashboard" />
       <Stack.Screen name="superadmin/saDashboard" />
       <Stack.Screen name="superadmin/saManage" />
       <Stack.Screen name="superadmin/saStudents" />
