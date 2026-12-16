@@ -6,6 +6,14 @@ export default function AppHomeLayout() {
       initialRouteName="superadmin/saDashboard"
       screenOptions={{ headerShown: false, animation: 'slide_from_right' }}
     >
+<<<<<<< Updated upstream
+=======
+      <Stack.Screen name="programchair/ProgramChairDashboard" />
+      <Stack.Screen name="programchair/PcStudents" />
+      <Stack.Screen name="programchair/PcSubjects" />
+      <Stack.Screen name="programchair/PcArchive" />
+      <Stack.Screen name="instructor/dashboard" />
+>>>>>>> Stashed changes
       <Stack.Screen name="superadmin/saDashboard" />
       <Stack.Screen name="superadmin/saManage" />
       <Stack.Screen name="superadmin/saStudents" />

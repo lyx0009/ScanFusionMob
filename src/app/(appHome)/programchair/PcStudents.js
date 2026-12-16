@@ -1,9 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,6 +13,16 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  YEAR_LEVELS,
+  createPcStudentAPI,
+  getApiErrorMessage,
+  getAllPcStudentsAPI,
+  getPcStudentEnrollmentsAPI,
+  getPcSectionsAPI,
+  setPcSubjectAccessAPI,
+  updatePcStudentAPI,
+} from '../../../api/ProgramChair/programchair_api';
 
 const colors = {
   background: '#F1F4F9',
@@ -21,112 +33,33 @@ const colors = {
   white: '#FFFFFF',
   activeBackground: '#DDF5E9',
   activeText: '#167552',
+  blockedBackground: '#FFF0F1',
+  blockedText: '#B4233A',
 };
 
 const initialFilters = {
   yearLevel: 'All year levels',
-  enrolledSubject: 'All subjects',
-  sortBy: 'Name · A to Z',
+  status: 'All statuses',
+  sortBy: 'Name Â· A to Z',
 };
 
 const filterFields = [
   {
     key: 'yearLevel',
     label: 'Year level',
-    options: ['All year levels', '1st year', '2nd year', '3rd year', '4th year'],
+    options: ['All year levels', ...YEAR_LEVELS],
   },
   {
-    key: 'enrolledSubject',
-    label: 'Enrolled subject',
-    options: ['All subjects', 'Data Structures', 'Database Management', 'Object-Oriented Programming'],
+    key: 'status',
+    label: 'Status',
+    options: ['All statuses', 'Active', 'Inactive'],
   },
   {
     key: 'sortBy',
     label: 'Sort by',
-    options: ['Name · A to Z', 'Name · Z to A', 'Year level'],
+    options: ['Name Â· A to Z', 'Name Â· Z to A', 'Year level'],
   },
 ];
-
-const initialStudents = [
-  {
-    name: 'Alyssa Mendoza',
-    id: '2024-00182',
-    email: 'alyssa.mendoza@northfield.edu',
-    yearLevel: '2nd year',
-    department: 'BS Information Technology',
-    status: 'Active',
-    subjects: [
-      {
-        code: 'IT 201',
-        title: 'Data Structures',
-        instructor: 'Dr. Maria Dela Cruz',
-        units: 3,
-      },
-      {
-        code: 'IT 202',
-        title: 'Database Management',
-        instructor: 'Prof. James Garcia',
-        units: 3,
-      },
-    ],
-  },
-  {
-    name: 'Gabriel Santos',
-    id: '2023-00417',
-    yearLevel: '3rd year',
-    department: 'BS Information Technology',
-    status: 'Active',
-    email: '',
-    subjects: [],
-  },
-  {
-    name: 'Isabella Cruz',
-    id: '2025-00316',
-    yearLevel: '1st year',
-    department: 'BS Information Technology',
-    status: 'Active',
-    email: '',
-    subjects: [],
-  },
-  {
-    name: 'Noah Reyes',
-    id: '2024-00205',
-    yearLevel: '2nd year',
-    department: 'BS Information Technology',
-    status: 'Active',
-    email: '',
-    subjects: [],
-  },
-];
-
-const previewStudents = [
-  { name: 'Sofia Ramirez', id: '2026-00421', yearLevel: '1st year' },
-  { name: 'Liam Navarro', id: '2026-00422', yearLevel: '1st year' },
-  { name: 'Chloe Aquino', id: '2026-00423', yearLevel: '1st year' },
-];
-
-const availableSubjects = [
-  {
-    code: 'IT 203',
-    name: 'Object-Oriented Programming',
-    instructor: 'Instructor not assigned',
-    units: 3,
-  },
-  {
-    code: 'IT 204',
-    name: 'Web Development',
-    instructor: 'Prof. Elena Torres',
-    units: 3,
-  },
-  {
-    code: 'GE 104',
-    name: 'Science, Technology and Society',
-    instructor: 'Prof. Rafael Lim',
-    units: 3,
-  },
-];
-
-const archiveReasons = ['Transferred', 'Graduated', 'Withdrawn', 'Other'];
 
 const navigationItems = [
   { label: 'Home', icon: 'home-outline', route: '/programchair/ProgramChairDashboard' },
@@ -136,16 +69,21 @@ const navigationItems = [
 ];
 
 function StudentCard({ student, onOpen }) {
+  const inactive = student.status === 'Inactive';
   return (
     <View style={styles.studentCard}>
       <View style={styles.studentDetails}>
         <Text style={styles.studentName}>{student.name}</Text>
         <Text style={styles.studentMeta}>
-          {student.id} · {student.yearLevel}
+          {student.studentId}
+          {student.yearLevel ? ` Â· ${student.yearLevel}` : ''}
+          {student.section ? ` Â· Sec ${student.section}` : ''}
         </Text>
         <View style={styles.studentFooter}>
-          <View style={styles.activeBadge}>
-            <Text style={styles.activeBadgeText}>{student.status}</Text>
+          <View style={[styles.activeBadge, inactive && styles.inactiveBadge]}>
+            <Text style={[styles.activeBadgeText, inactive && styles.inactiveBadgeText]}>
+              {student.status}
+            </Text>
           </View>
           <Text style={styles.studentDepartment} numberOfLines={1}>
             {student.department}
@@ -311,12 +249,18 @@ function PageHeader({ title, onBack }) {
 
 function StudentDetailsPage({
   student,
+  enrollments,
+  enrollmentsLoading,
+  enrollmentsError,
+  onRetryEnrollments,
   onBack,
   onEdit,
   onAddEnrollment,
-  onRemoveEnrollment,
   onArchive,
 }) {
+  const inactive = student.status === 'Inactive';
+  const blockedCount = enrollments.filter((subject) => subject.blocked).length;
+
   return (
     <>
       <PageHeader title="Student details" onBack={onBack} />
@@ -326,15 +270,22 @@ function StudentDetailsPage({
       >
         <View style={styles.profileCard}>
           <View style={styles.profileTopRow}>
-            <Text style={styles.profileStudentId}>{student.id}</Text>
-            <View style={styles.activeBadge}>
-              <Text style={styles.activeBadgeText}>{student.status}</Text>
+            <Text style={styles.profileStudentId}>{student.studentId}</Text>
+            <View style={[styles.activeBadge, inactive && styles.inactiveBadge]}>
+              <Text style={[styles.activeBadgeText, inactive && styles.inactiveBadgeText]}>
+                {student.status}
+              </Text>
             </View>
           </View>
           <Text style={styles.profileName}>{student.name}</Text>
           <Text style={styles.profilePlacement}>
-            {student.department} · {student.yearLevel}
+            {student.department}
+            {student.yearLevel ? ` Â· ${student.yearLevel}` : ''}
+            {student.section ? ` Â· Sec ${student.section}` : ''}
           </Text>
+          {student.schoolYear ? (
+            <Text style={styles.profilePlacement}>School year {student.schoolYear}</Text>
+          ) : null}
           {student.email ? <Text style={styles.profileEmail}>{student.email}</Text> : null}
           <Pressable
             accessibilityRole="button"
@@ -346,42 +297,71 @@ function StudentDetailsPage({
         </View>
 
         <View style={styles.enrollmentHeading}>
-          <Text style={styles.enrollmentTitle}>Enrollments ({student.subjects.length})</Text>
+          <Text style={styles.enrollmentTitle}>
+            Subject access ({enrollments.length})
+          </Text>
           <Pressable
             accessibilityRole="button"
             onPress={onAddEnrollment}
             style={styles.addEnrollmentButton}
           >
-            <Ionicons name="add" size={17} color={colors.white} />
-            <Text style={styles.addEnrollmentButtonText}>Add</Text>
+            <Ionicons name="settings-outline" size={15} color={colors.white} />
+            <Text style={styles.addEnrollmentButtonText}>Manage</Text>
           </Pressable>
         </View>
-        <Text style={styles.semesterLabel}>1st semester · AY 2026–2027</Text>
+        <Text style={styles.semesterLabel}>
+          Subjects matching {student.yearLevel || 'the year level'}
+          {student.section ? ` Â· Sec ${student.section}` : ''}
+          {student.schoolYear ? ` Â· AY ${student.schoolYear}` : ''}
+        </Text>
 
-        <View style={styles.enrollmentList}>
-          {student.subjects.map((subject) => (
-            <View key={subject.code} style={styles.enrollmentCard}>
-              <View style={styles.enrollmentCopy}>
-                <Text style={styles.subjectCode}>
-                  {subject.code} · {subject.units} units
-                </Text>
-                <Text style={styles.subjectTitle}>{subject.title}</Text>
-                <Text style={styles.subjectInstructor}>{subject.instructor}</Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${subject.title} enrollment`}
-                onPress={() => onRemoveEnrollment(subject)}
-                style={styles.removeEnrollmentButton}
+        {enrollmentsLoading ? (
+          <ActivityIndicator style={styles.enrollmentLoader} size="small" color={colors.blue} />
+        ) : enrollmentsError ? (
+          <View style={styles.inlineError}>
+            <Text style={styles.inlineErrorText}>{enrollmentsError}</Text>
+            <Pressable accessibilityRole="button" onPress={onRetryEnrollments}>
+              <Text style={styles.inlineRetryText}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View style={styles.enrollmentList}>
+            {enrollments.map((subject) => (
+              <View
+                key={subject.subjectId ?? subject.code}
+                style={styles.enrollmentCard}
               >
-                <Ionicons name="close" size={17} color="#B4233A" />
-              </Pressable>
-            </View>
-          ))}
-          {student.subjects.length === 0 && (
-            <Text style={styles.emptyState}>No subjects are enrolled yet.</Text>
-          )}
-        </View>
+                <View style={styles.enrollmentCopy}>
+                  <Text style={styles.subjectCode}>
+                    {subject.code}
+                    {subject.semester ? ` Â· ${subject.semester}` : ''}
+                  </Text>
+                  <Text style={styles.subjectTitle}>{subject.title}</Text>
+                  <Text style={styles.subjectInstructor}>{subject.instructor}</Text>
+                </View>
+                {subject.blocked ? (
+                  <View style={styles.blockedBadge}>
+                    <Text style={styles.blockedBadgeText}>Blocked</Text>
+                  </View>
+                ) : null}
+              </View>
+            ))}
+            {enrollments.length === 0 && (
+              <Text style={styles.emptyState}>
+                No subjects match this student&apos;s year level, section, and school year.
+              </Text>
+            )}
+          </View>
+        )}
+        {!enrollmentsLoading && !enrollmentsError && blockedCount > 0 ? (
+          <View style={styles.alreadyEnrolledNote}>
+            <Ionicons name="information-circle-outline" size={16} color={colors.blue} />
+            <Text style={styles.alreadyEnrolledText}>
+              {blockedCount} subject{blockedCount === 1 ? ' is' : 's are'} blocked for this
+              student as an access exception.
+            </Text>
+          </View>
+        ) : null}
       </ScrollView>
       <View style={styles.archiveFooter}>
         <Pressable
@@ -401,17 +381,16 @@ function EnrollmentPage({
   student,
   subjects,
   search,
-  selectedSubjectCodes,
   onBack,
   onSearch,
-  onToggleSubject,
-  onEnroll,
+  onRequestToggle,
+  busySubjectId,
+  error,
 }) {
-  const alreadyEnrolled = student.subjects.map((subject) => subject.code).join(' and ');
-
+  const blockedCount = subjects.filter((subject) => subject.blocked).length;
   return (
     <>
-      <PageHeader title="Enroll in subjects" onBack={onBack} />
+      <PageHeader title="Manage subject access" onBack={onBack} />
       <ScrollView
         contentContainerStyle={styles.enrollmentPageContent}
         keyboardShouldPersistTaps="handled"
@@ -419,7 +398,9 @@ function EnrollmentPage({
       >
         <Text style={styles.enrollmentStudentName}>{student.name}</Text>
         <Text style={styles.enrollmentSubtitle}>
-          Select subjects for 1st semester · AY 2026–2027.
+          Block or restore matching subjects for {student.yearLevel || 'this student'}
+          {student.section ? ` Â· Sec ${student.section}` : ''}
+          {student.schoolYear ? ` Â· AY ${student.schoolYear}` : ''}.
         </Text>
         <View style={styles.subjectSearchField}>
           <Ionicons name="search-outline" size={17} color={colors.secondary} />
@@ -434,68 +415,69 @@ function EnrollmentPage({
           />
         </View>
 
+        {error ? <Text style={styles.formMessage}>{error}</Text> : null}
+
         <View style={styles.availableSubjectList}>
           {subjects.map((subject) => {
-            const selected = selectedSubjectCodes.includes(subject.code);
+            const blocked = subject.blocked;
+            const busy = busySubjectId === subject.subjectId;
             return (
               <Pressable
-                key={subject.code}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: selected }}
-                onPress={() => onToggleSubject(subject.code)}
+                key={subject.subjectId ?? subject.code}
+                accessibilityRole="switch"
+                accessibilityState={{ checked: !blocked, busy }}
+                disabled={busy}
+                onPress={() => onRequestToggle(subject)}
                 style={styles.availableSubjectCard}
               >
                 <Ionicons
-                  name={selected ? 'checkbox' : 'square-outline'}
-                  size={18}
-                  color={selected ? colors.blue : colors.secondary}
+                  name={blocked ? 'close-circle' : 'checkmark-circle'}
+                  size={20}
+                  color={blocked ? colors.blockedText : colors.activeText}
                 />
                 <View style={styles.availableSubjectCopy}>
                   <Text style={styles.availableSubjectCode}>
-                    {subject.code} · {subject.units} units
+                    {subject.code}
+                    {subject.semester ? ` Â· ${subject.semester}` : ''}
                   </Text>
-                  <Text style={styles.availableSubjectName}>{subject.name}</Text>
+                  <Text style={styles.availableSubjectName}>{subject.title}</Text>
                   <Text style={styles.availableSubjectInstructor}>{subject.instructor}</Text>
                 </View>
+                {busy ? (
+                  <ActivityIndicator size="small" color={colors.blue} />
+                ) : (
+                  <View style={[styles.accessBadge, blocked && styles.blockedBadge]}>
+                    <Text
+                      style={[styles.accessBadgeText, blocked && styles.blockedBadgeText]}
+                    >
+                      {blocked ? 'Blocked' : 'Access'}
+                    </Text>
+                  </View>
+                )}
               </Pressable>
             );
           })}
           {subjects.length === 0 && (
-            <Text style={styles.emptyState}>No available subjects match your search.</Text>
+            <Text style={styles.emptyState}>
+              No matching subjects for this student&apos;s year level, section, and school year.
+            </Text>
           )}
         </View>
 
-        {alreadyEnrolled ? (
-          <View style={styles.alreadyEnrolledNote}>
-            <Ionicons name="information-circle-outline" size={16} color={colors.blue} />
-            <Text style={styles.alreadyEnrolledText}>
-              {alreadyEnrolled} {student.subjects.length === 1 ? 'is' : 'are'} already enrolled
-              and {student.subjects.length === 1 ? 'is' : 'are'} hidden from this list.
-            </Text>
-          </View>
+        <View style={styles.alreadyEnrolledNote}>
+          <Ionicons name="information-circle-outline" size={16} color={colors.blue} />
+          <Text style={styles.alreadyEnrolledText}>
+            Students automatically get access to subjects matching their year level, section,
+            and school year. Block a subject to remove access for an irregular student, or
+            restore it to bring access back.
+          </Text>
+        </View>
+        {blockedCount > 0 ? (
+          <Text style={styles.semesterLabel}>
+            {blockedCount} subject{blockedCount === 1 ? '' : 's'} currently blocked.
+          </Text>
         ) : null}
       </ScrollView>
-      <View style={styles.flowFooter}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={selectedSubjectCodes.length === 0}
-          onPress={onEnroll}
-          style={[
-            styles.primaryButton,
-            selectedSubjectCodes.length === 0 && styles.disabledButton,
-          ]}
-        >
-          <Text
-            style={[
-              styles.primaryButtonText,
-              selectedSubjectCodes.length === 0 && styles.disabledButtonText,
-            ]}
-          >
-            Enroll in {selectedSubjectCodes.length} subject
-            {selectedSubjectCodes.length === 1 ? '' : 's'}
-          </Text>
-        </Pressable>
-      </View>
     </>
   );
 }
@@ -507,6 +489,9 @@ function ConfirmationDialog({
   onConfirm,
   onCancel,
   children,
+  busy = false,
+  icon = 'close',
+  infoOnly = false,
 }) {
   return (
     <Modal
@@ -524,29 +509,43 @@ function ConfirmationDialog({
         />
         <View style={styles.confirmationCard}>
           <View style={styles.confirmationIcon}>
-            <Ionicons
-              name={confirmLabel === 'Archive student' ? 'archive-outline' : 'close'}
-              size={20}
-              color="#B4233A"
-            />
+            <Ionicons name={icon} size={20} color="#B4233A" />
           </View>
           <Text style={styles.confirmationTitle}>{title}</Text>
           <Text style={styles.confirmationDescription}>{description}</Text>
           {children}
-          <Pressable
-            accessibilityRole="button"
-            onPress={onConfirm}
-            style={styles.dangerButton}
-          >
-            <Text style={styles.dangerButtonText}>{confirmLabel}</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onCancel}
-            style={styles.confirmationCancelButton}
-          >
-            <Text style={styles.confirmationCancelText}>Cancel</Text>
-          </Pressable>
+          {infoOnly ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onCancel}
+              style={styles.primaryButton}
+            >
+              <Text style={styles.primaryButtonText}>Got it</Text>
+            </Pressable>
+          ) : (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={onConfirm}
+                style={styles.dangerButton}
+              >
+                {busy ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Text style={styles.dangerButtonText}>{confirmLabel}</Text>
+                )}
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={busy}
+                onPress={onCancel}
+                style={styles.confirmationCancelButton}
+              >
+                <Text style={styles.confirmationCancelText}>Cancel</Text>
+              </Pressable>
+            </>
+          )}
         </View>
       </View>
     </Modal>
@@ -556,29 +555,103 @@ function ConfirmationDialog({
 export default function PcStudents() {
   const [page, setPage] = useState('list');
   const [search, setSearch] = useState('');
-  const [students, setStudents] = useState(initialStudents);
+  const [students, setStudents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [listError, setListError] = useState('');
   const [selectedStudentId, setSelectedStudentId] = useState(null);
-  const [subjectToRemove, setSubjectToRemove] = useState(null);
+  const [enrollments, setEnrollments] = useState([]);
+  const [enrollmentsLoading, setEnrollmentsLoading] = useState(false);
+  const [enrollmentsError, setEnrollmentsError] = useState('');
   const [archiveVisible, setArchiveVisible] = useState(false);
-  const [archiveReason, setArchiveReason] = useState('Transferred');
-  const [archiveReasonOpen, setArchiveReasonOpen] = useState(false);
   const [editValues, setEditValues] = useState(null);
   const [editMessage, setEditMessage] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
   const [subjectSearch, setSubjectSearch] = useState('');
-  const [selectedSubjectCodes, setSelectedSubjectCodes] = useState([]);
-  const [activeCount, setActiveCount] = useState(248);
+  const [busySubjectId, setBusySubjectId] = useState(null);
+  const [accessError, setAccessError] = useState('');
   const [filtersVisible, setFiltersVisible] = useState(false);
   const [filters, setFilters] = useState(initialFilters);
   const [draftFilters, setDraftFilters] = useState(initialFilters);
-  const [templateMessage, setTemplateMessage] = useState('');
   const [yearPickerVisible, setYearPickerVisible] = useState(false);
+  const [sections, setSections] = useState([]);
+  const [submitting, setSubmitting] = useState(false);
   const [formValues, setFormValues] = useState({
-    id: '',
-    name: '',
+    studentId: '',
+    firstName: '',
+    middleName: '',
+    lastName: '',
     email: '',
     yearLevel: '',
+    section: '',
   });
   const [formMessage, setFormMessage] = useState('');
+
+  const loadStudents = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setListError('');
+    try {
+      const rows = await getAllPcStudentsAPI();
+      setStudents(rows);
+    } catch (error) {
+      setListError(getApiErrorMessage(error, 'Could not load students.'));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      setListError('');
+      try {
+        const rows = await getAllPcStudentsAPI();
+        if (active) setStudents(rows);
+      } catch (error) {
+        if (active) setListError(getApiErrorMessage(error, 'Could not load students.'));
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const yearLevel = formValues.yearLevel;
+    if (!yearLevel) return;
+    let active = true;
+    getPcSectionsAPI(yearLevel)
+      .then((rows) => {
+        if (active) setSections(rows);
+      })
+      .catch(() => {
+        if (active) setSections([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [formValues.yearLevel]);
+
+  const availableSections = formValues.yearLevel ? sections : [];
+
+  const loadEnrollments = useCallback(async (studentId) => {
+    if (studentId === null || studentId === undefined) return;
+    setEnrollmentsLoading(true);
+    setEnrollmentsError('');
+    try {
+      const rows = await getPcStudentEnrollmentsAPI(studentId);
+      setEnrollments(rows);
+    } catch (error) {
+      setEnrollments([]);
+      setEnrollmentsError(getApiErrorMessage(error, 'Could not load subject access.'));
+    } finally {
+      setEnrollmentsLoading(false);
+    }
+  }, []);
 
   const visibleStudents = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -586,19 +659,16 @@ export default function PcStudents() {
       const matchesSearch =
         !query ||
         student.name.toLowerCase().includes(query) ||
-        student.id.toLowerCase().includes(query);
+        student.studentId.toLowerCase().includes(query);
       const matchesYear =
-        filters.yearLevel === 'All year levels' ||
-        student.yearLevel === filters.yearLevel;
-      const matchesSubject =
-        filters.enrolledSubject === 'All subjects' ||
-        student.subjects?.some((subject) => subject.title === filters.enrolledSubject);
-
-      return matchesSearch && matchesYear && matchesSubject;
+        filters.yearLevel === 'All year levels' || student.yearLevel === filters.yearLevel;
+      const matchesStatus =
+        filters.status === 'All statuses' || student.status === filters.status;
+      return matchesSearch && matchesYear && matchesStatus;
     });
 
     return filtered.sort((first, second) => {
-      if (filters.sortBy === 'Name · Z to A') {
+      if (filters.sortBy === 'Name Â· Z to A') {
         return second.name.localeCompare(first.name);
       }
       if (filters.sortBy === 'Year level') {
@@ -609,19 +679,16 @@ export default function PcStudents() {
   }, [filters, search, students]);
 
   const selectedStudent = students.find((student) => student.id === selectedStudentId);
-  const subjectsToEnroll = useMemo(() => {
+
+  const subjectsForAccess = useMemo(() => {
     const query = subjectSearch.trim().toLowerCase();
-    return availableSubjects.filter((subject) => {
-      const alreadyEnrolled = selectedStudent?.subjects.some(
-        (enrollment) => enrollment.code === subject.code,
-      );
-      const matchesSearch =
+    return enrollments.filter(
+      (subject) =>
         !query ||
-        subject.name.toLowerCase().includes(query) ||
-        subject.code.toLowerCase().includes(query);
-      return !alreadyEnrolled && matchesSearch;
-    });
-  }, [selectedStudent, subjectSearch]);
+        subject.title.toLowerCase().includes(query) ||
+        subject.code.toLowerCase().includes(query),
+    );
+  }, [enrollments, subjectSearch]);
 
   const updateForm = (key, value) => {
     setFormValues((current) => ({ ...current, [key]: value }));
@@ -635,163 +702,158 @@ export default function PcStudents() {
 
   const openStudentDetails = (student) => {
     setSelectedStudentId(student.id);
+    setEnrollments([]);
+    setEnrollmentsError('');
     setPage('details');
+    loadEnrollments(student.id);
   };
 
   const openEditStudent = () => {
     if (!selectedStudent) return;
     setEditValues({
-      id: selectedStudent.id,
-      name: selectedStudent.name,
+      studentId: selectedStudent.studentId,
+      firstName: selectedStudent.firstName,
+      middleName: selectedStudent.middleName,
+      lastName: selectedStudent.lastName,
       email: selectedStudent.email || '',
       yearLevel: selectedStudent.yearLevel,
+      section: selectedStudent.section,
     });
     setEditMessage('');
     setYearPickerVisible(false);
     setPage('edit');
   };
 
-  const handleSaveStudentEdit = () => {
+  const handleSaveStudentEdit = async () => {
     if (!selectedStudent || !editValues) return;
-    if (!editValues.id.trim() || !editValues.name.trim() || !editValues.email.trim()) {
+    if (
+      !editValues.studentId.trim() ||
+      !editValues.firstName.trim() ||
+      !editValues.lastName.trim() ||
+      !editValues.email.trim() ||
+      !editValues.yearLevel
+    ) {
       setEditMessage('Complete all required fields to save this student.');
+      return;
+    }
+    if (!/^\d{10}$/.test(editValues.studentId.trim())) {
+      setEditMessage('Student ID must be exactly 10 digits.');
       return;
     }
     if (!editValues.email.includes('@')) {
       setEditMessage('Enter a valid email address.');
       return;
     }
-    if (
-      students.some(
-        (student) =>
-          student.id !== selectedStudent.id && student.id === editValues.id.trim(),
-      )
-    ) {
-      setEditMessage('A student with this ID already exists.');
-      return;
+    setSavingEdit(true);
+    setEditMessage('');
+    try {
+      const updated = await updatePcStudentAPI(selectedStudent.id, {
+        student_id: editValues.studentId,
+        first_name: editValues.firstName,
+        middle_name: editValues.middleName,
+        last_name: editValues.lastName,
+        email: editValues.email,
+        year_level: editValues.yearLevel,
+        section: editValues.section || selectedStudent.section,
+      });
+      setStudents((current) =>
+        current.map((student) => (student.id === selectedStudent.id ? updated : student)),
+      );
+      setPage('details');
+      loadEnrollments(selectedStudent.id);
+    } catch (error) {
+      setEditMessage(getApiErrorMessage(error, 'Could not save the student.'));
+    } finally {
+      setSavingEdit(false);
     }
-
-    const updatedStudent = {
-      ...selectedStudent,
-      id: editValues.id.trim(),
-      name: editValues.name.trim(),
-      email: editValues.email.trim(),
-      yearLevel: editValues.yearLevel,
-    };
-    setStudents((current) =>
-      current.map((student) =>
-        student.id === selectedStudent.id ? updatedStudent : student,
-      ),
-    );
-    setSelectedStudentId(updatedStudent.id);
-    setPage('details');
   };
 
   const openEnrollmentPicker = () => {
-    setSelectedSubjectCodes(['IT 203']);
     setSubjectSearch('');
+    setAccessError('');
     setPage('enroll');
+    if (selectedStudent) loadEnrollments(selectedStudent.id);
   };
 
-  const toggleSubjectSelection = (subjectCode) => {
-    setSelectedSubjectCodes((current) =>
-      current.includes(subjectCode)
-        ? current.filter((code) => code !== subjectCode)
-        : [...current, subjectCode],
-    );
-  };
-
-  const handleEnrollSubjects = () => {
-    if (!selectedStudent || selectedSubjectCodes.length === 0) return;
-    const newEnrollments = availableSubjects
-      .filter((subject) => selectedSubjectCodes.includes(subject.code))
-      .map((subject) => ({
-        code: subject.code,
-        title: subject.name,
-        instructor: subject.instructor,
-        units: subject.units,
-      }));
-    setStudents((current) =>
-      current.map((student) =>
-        student.id === selectedStudent.id
-          ? { ...student, subjects: [...student.subjects, ...newEnrollments] }
-          : student,
-      ),
-    );
-    setPage('details');
-  };
-
-  const handleRemoveEnrollment = () => {
-    if (!selectedStudent || !subjectToRemove) return;
-    setStudents((current) =>
-      current.map((student) =>
-        student.id === selectedStudent.id
-          ? {
-              ...student,
-              subjects: student.subjects.filter(
-                (subject) => subject.code !== subjectToRemove.code,
-              ),
-            }
-          : student,
-      ),
-    );
-    setSubjectToRemove(null);
-  };
-
-  const handleArchiveStudent = () => {
+  const handleToggleAccess = async (subject) => {
     if (!selectedStudent) return;
-    setStudents((current) =>
-      current.filter((student) => student.id !== selectedStudent.id),
-    );
-    setActiveCount((current) => Math.max(0, current - 1));
-    setArchiveVisible(false);
-    setArchiveReasonOpen(false);
-    setSelectedStudentId(null);
-    setPage('list');
+    setBusySubjectId(subject.subjectId);
+    setAccessError('');
+    try {
+      await setPcSubjectAccessAPI(selectedStudent.id, subject.subjectId, !subject.blocked);
+      await loadEnrollments(selectedStudent.id);
+    } catch (error) {
+      setAccessError(getApiErrorMessage(error, 'Could not update subject access.'));
+    } finally {
+      setBusySubjectId(null);
+    }
   };
 
-  const handleAddStudent = () => {
-    if (!formValues.id.trim() || !formValues.name.trim() || !formValues.email.trim() || !formValues.yearLevel) {
-      setFormMessage('Complete all required fields to add the student.');
+  const handleAddStudent = async () => {
+    if (
+      !formValues.studentId.trim() ||
+      !formValues.firstName.trim() ||
+      !formValues.lastName.trim() ||
+      !formValues.email.trim() ||
+      !formValues.yearLevel ||
+      !formValues.section
+    ) {
+      setFormMessage(
+        'Complete the student ID, first name, last name, email, year level, and section.',
+      );
+      return;
+    }
+    if (!/^\d{10}$/.test(formValues.studentId.trim())) {
+      setFormMessage('Student ID must be exactly 10 digits.');
       return;
     }
     if (!formValues.email.includes('@')) {
       setFormMessage('Enter a valid email address.');
       return;
     }
-    if (students.some((student) => student.id === formValues.id.trim())) {
-      setFormMessage('A student with this ID already exists.');
-      return;
+    setSubmitting(true);
+    setFormMessage('');
+    try {
+      await createPcStudentAPI(formValues);
+      await loadStudents(true);
+      setFormValues({
+        studentId: '',
+        firstName: '',
+        middleName: '',
+        lastName: '',
+        email: '',
+        yearLevel: '',
+        section: '',
+      });
+      setPage('list');
+    } catch (error) {
+      setFormMessage(getApiErrorMessage(error, 'Could not add the student.'));
+    } finally {
+      setSubmitting(false);
     }
-
-    setStudents((current) => [
-      {
-        name: formValues.name.trim(),
-        id: formValues.id.trim(),
-        yearLevel: formValues.yearLevel,
-        email: formValues.email.trim(),
-        department: 'BS Information Technology',
-        status: 'Active',
-        subjects: [],
-      },
-      ...current,
-    ]);
-    setActiveCount((current) => current + 1);
-    setFormValues({ id: '', name: '', email: '', yearLevel: '' });
-    setPage('list');
-  };
-
-  const startImport = () => {
-    setPage('import-select');
   };
 
   const goBackFromFlow = () => {
-    if (page === 'import-review') {
-      setPage('import-select');
-    } else if (page === 'details' || page === 'edit' || page === 'enroll') {
+    if (page === 'details' || page === 'edit' || page === 'enroll') {
       setPage(page === 'details' ? 'list' : 'details');
     } else {
       setPage('list');
+    }
+  };
+
+  const toggleStatus = async () => {
+    if (!selectedStudent) return;
+    const nextStatus = selectedStudent.status === 'Active' ? 'inactive' : 'active';
+    setSavingEdit(true);
+    try {
+      const updated = await updatePcStudentAPI(selectedStudent.id, { status: nextStatus });
+      setStudents((current) =>
+        current.map((student) => (student.id === selectedStudent.id ? updated : student)),
+      );
+    } catch (error) {
+      setEditMessage(getApiErrorMessage(error, 'Could not update the student status.'));
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -804,6 +866,13 @@ export default function PcStudents() {
               contentContainerStyle={styles.listContent}
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={() => loadStudents(true)}
+                  tintColor={colors.blue}
+                />
+              }
             >
               <Text style={styles.pageTitle}>Students</Text>
 
@@ -824,14 +893,6 @@ export default function PcStudents() {
               <View style={styles.actionsRow}>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={startImport}
-                  style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-                >
-                  <Ionicons name="download-outline" size={16} color={colors.blue} />
-                  <Text style={styles.secondaryButtonText}>Import CSV</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
                   onPress={() => {
                     setDraftFilters(filters);
                     setFiltersVisible(true);
@@ -839,15 +900,39 @@ export default function PcStudents() {
                   style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
                 >
                   <Ionicons name="options-outline" size={16} color={colors.blue} />
-                  <Text style={styles.secondaryButtonText}>Filters</Text>
+                  <Text style={styles.secondaryButtonText}>
+                    Filters
+                    {filters.yearLevel !== initialFilters.yearLevel ||
+                    filters.status !== initialFilters.status ||
+                    filters.sortBy !== initialFilters.sortBy
+                      ? ' Â· active'
+                      : ''}
+                  </Text>
                 </Pressable>
               </View>
 
               <View style={styles.listHeading}>
-                <Text style={styles.activeCount}>{activeCount} active students</Text>
+                <Text style={styles.activeCount}>
+                  {loading
+                    ? 'Loading studentsâ€¦'
+                    : `${visibleStudents.length} of ${students.length} students`}
+                </Text>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setPage('add')}
+                  onPress={() => {
+                    setFormValues({
+                      studentId: '',
+                      firstName: '',
+                      middleName: '',
+                      lastName: '',
+                      email: '',
+                      yearLevel: '',
+                      section: '',
+                    });
+                    setFormMessage('');
+                    setYearPickerVisible(false);
+                    setPage('add');
+                  }}
                   style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
                 >
                   <Ionicons name="add" size={18} color={colors.white} />
@@ -855,18 +940,35 @@ export default function PcStudents() {
                 </Pressable>
               </View>
 
-              <View style={styles.studentList}>
-                {visibleStudents.map((student) => (
-                  <StudentCard
-                    key={student.id}
-                    student={student}
-                    onOpen={() => openStudentDetails(student)}
-                  />
-                ))}
-                {visibleStudents.length === 0 && (
-                  <Text style={styles.emptyState}>No students match your search or filters.</Text>
-                )}
-              </View>
+              {listError ? (
+                <View style={styles.inlineError}>
+                  <Text style={styles.inlineErrorText}>{listError}</Text>
+                  <Pressable accessibilityRole="button" onPress={() => loadStudents(false)}>
+                    <Text style={styles.inlineRetryText}>Retry</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {loading && students.length === 0 ? (
+                <ActivityIndicator style={styles.enrollmentLoader} size="small" color={colors.blue} />
+              ) : (
+                <View style={styles.studentList}>
+                  {visibleStudents.map((student) => (
+                    <StudentCard
+                      key={student.recordKey}
+                      student={student}
+                      onOpen={() => openStudentDetails(student)}
+                    />
+                  ))}
+                  {!loading && visibleStudents.length === 0 && (
+                    <Text style={styles.emptyState}>
+                      {students.length === 0
+                        ? 'No students in your department yet.'
+                        : 'No students match your search or filters.'}
+                    </Text>
+                  )}
+                </View>
+              )}
             </ScrollView>
 
             <SafeAreaView style={styles.bottomSafeArea} edges={['bottom']}>
@@ -880,7 +982,7 @@ export default function PcStudents() {
             {filtersVisible && (
               <FilterSheet
                 filters={draftFilters}
-                activeCount={activeCount}
+                activeCount={visibleStudents.length}
                 onChange={(key, value) =>
                   setDraftFilters((current) => ({ ...current, [key]: value }))
                 }
@@ -898,10 +1000,13 @@ export default function PcStudents() {
         {page === 'details' && selectedStudent && (
           <StudentDetailsPage
             student={selectedStudent}
+            enrollments={enrollments}
+            enrollmentsLoading={enrollmentsLoading}
+            enrollmentsError={enrollmentsError}
+            onRetryEnrollments={() => loadEnrollments(selectedStudent.id)}
             onBack={goBackFromFlow}
             onEdit={openEditStudent}
             onAddEnrollment={openEnrollmentPicker}
-            onRemoveEnrollment={setSubjectToRemove}
             onArchive={() => setArchiveVisible(true)}
           />
         )}
@@ -916,21 +1021,35 @@ export default function PcStudents() {
             >
               <TextFormField
                 label="Student ID"
-                placeholder="Enter student ID"
-                value={editValues.id}
-                onChangeText={(value) => updateEditForm('id', value)}
+                placeholder="Enter 10-digit student ID"
+                keyboardType="number-pad"
+                value={editValues.studentId}
+                onChangeText={(value) => updateEditForm('studentId', value.replace(/[^0-9]/g, ''))}
               />
-              <Text style={styles.helperText}>Use the unique ID issued by the registrar.</Text>
+              <Text style={styles.helperText}>Use the unique 10-digit ID issued by the registrar.</Text>
               <TextFormField
-                label="Full name"
-                placeholder="Enter full name"
-                value={editValues.name}
-                onChangeText={(value) => updateEditForm('name', value)}
+                label="First name"
+                placeholder="Enter first name"
+                value={editValues.firstName}
+                onChangeText={(value) => updateEditForm('firstName', value)}
+              />
+              <TextFormField
+                label="Middle name (optional)"
+                placeholder="Enter middle name"
+                value={editValues.middleName}
+                onChangeText={(value) => updateEditForm('middleName', value)}
+              />
+              <TextFormField
+                label="Last name"
+                placeholder="Enter last name"
+                value={editValues.lastName}
+                onChangeText={(value) => updateEditForm('lastName', value)}
               />
               <TextFormField
                 label="Email address"
                 placeholder="Enter email address"
                 keyboardType="email-address"
+                autoCapitalize="none"
                 value={editValues.email}
                 onChangeText={(value) => updateEditForm('email', value)}
               />
@@ -944,11 +1063,15 @@ export default function PcStudents() {
                   style={styles.selectInput}
                 >
                   <Text style={styles.selectInputText}>{editValues.yearLevel}</Text>
-                  <Ionicons name="chevron-down" size={17} color={colors.secondary} />
+                  <Ionicons
+                    name={yearPickerVisible ? 'chevron-up' : 'chevron-down'}
+                    size={17}
+                    color={colors.secondary}
+                  />
                 </Pressable>
                 {yearPickerVisible && (
                   <View style={styles.yearOptions}>
-                    {['1st year', '2nd year', '3rd year', '4th year'].map((yearLevel) => (
+                    {YEAR_LEVELS.map((yearLevel) => (
                       <Pressable
                         key={yearLevel}
                         accessibilityRole="button"
@@ -970,7 +1093,8 @@ export default function PcStudents() {
                   <Text style={styles.departmentInputText}>Information Technology</Text>
                 </View>
                 <Text style={styles.helperText}>
-                  Update profile details here. Manage subjects from the student’s enrollments.
+                  Update profile details here. Change the status to inactive to pause a
+                  student without archiving them.
                 </Text>
               </View>
               {editMessage ? <Text style={styles.formMessage}>{editMessage}</Text> : null}
@@ -978,10 +1102,34 @@ export default function PcStudents() {
             <View style={styles.flowFooter}>
               <Pressable
                 accessibilityRole="button"
-                onPress={handleSaveStudentEdit}
-                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+                onPress={toggleStatus}
+                disabled={savingEdit}
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  pressed && styles.pressed,
+                ]}
               >
-                <Text style={styles.primaryButtonText}>Save changes</Text>
+                <Text style={styles.secondaryButtonText}>
+                  {selectedStudent.status === 'Active'
+                    ? 'Set as inactive'
+                    : 'Reactivate student'}
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={savingEdit}
+                onPress={handleSaveStudentEdit}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed && styles.pressed,
+                  { marginTop: 8 },
+                ]}
+              >
+                {savingEdit ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Text style={styles.primaryButtonText}>Save changes</Text>
+                )}
               </Pressable>
             </View>
           </>
@@ -990,13 +1138,13 @@ export default function PcStudents() {
         {page === 'enroll' && selectedStudent && (
           <EnrollmentPage
             student={selectedStudent}
-            subjects={subjectsToEnroll}
+            subjects={subjectsForAccess}
             search={subjectSearch}
-            selectedSubjectCodes={selectedSubjectCodes}
             onBack={goBackFromFlow}
             onSearch={setSubjectSearch}
-            onToggleSubject={toggleSubjectSelection}
-            onEnroll={handleEnrollSubjects}
+            onRequestToggle={handleToggleAccess}
+            busySubjectId={busySubjectId}
+            error={accessError}
           />
         )}
 
@@ -1010,21 +1158,35 @@ export default function PcStudents() {
             >
               <TextFormField
                 label="Student ID"
-                placeholder="e.g. 2026-00421"
-                value={formValues.id}
-                onChangeText={(value) => updateForm('id', value)}
+                placeholder="e.g. 2026400010"
+                keyboardType="number-pad"
+                value={formValues.studentId}
+                onChangeText={(value) => updateForm('studentId', value.replace(/[^0-9]/g, ''))}
               />
-              <Text style={styles.helperText}>Use the unique ID issued by the registrar.</Text>
+              <Text style={styles.helperText}>Use the unique 10-digit ID issued by the registrar.</Text>
               <TextFormField
-                label="Full name"
-                placeholder="e.g. Sofia Ramirez"
-                value={formValues.name}
-                onChangeText={(value) => updateForm('name', value)}
+                label="First name"
+                placeholder="e.g. Jordan"
+                value={formValues.firstName}
+                onChangeText={(value) => updateForm('firstName', value)}
+              />
+              <TextFormField
+                label="Middle name (optional)"
+                placeholder="Enter middle name"
+                value={formValues.middleName}
+                onChangeText={(value) => updateForm('middleName', value)}
+              />
+              <TextFormField
+                label="Last name"
+                placeholder="e.g. Student"
+                value={formValues.lastName}
+                onChangeText={(value) => updateForm('lastName', value)}
               />
               <TextFormField
                 label="Email address"
                 placeholder="student@northfield.edu"
                 keyboardType="email-address"
+                autoCapitalize="none"
                 value={formValues.email}
                 onChangeText={(value) => updateForm('email', value)}
               />
@@ -1046,16 +1208,21 @@ export default function PcStudents() {
                   >
                     {formValues.yearLevel || 'Select year level'}
                   </Text>
-                  <Ionicons name="chevron-down" size={17} color={colors.secondary} />
+                  <Ionicons
+                    name={yearPickerVisible ? 'chevron-up' : 'chevron-down'}
+                    size={17}
+                    color={colors.secondary}
+                  />
                 </Pressable>
                 {yearPickerVisible && (
                   <View style={styles.yearOptions}>
-                    {['1st year', '2nd year', '3rd year', '4th year'].map((yearLevel) => (
+                    {YEAR_LEVELS.map((yearLevel) => (
                       <Pressable
                         key={yearLevel}
                         accessibilityRole="button"
                         onPress={() => {
                           updateForm('yearLevel', yearLevel);
+                          updateForm('section', '');
                           setYearPickerVisible(false);
                         }}
                         style={styles.yearOption}
@@ -1068,12 +1235,48 @@ export default function PcStudents() {
               </View>
 
               <View style={styles.formField}>
+                <Text style={styles.formLabel}>Section</Text>
+                <View style={styles.sectionRow}>
+                  {availableSections.length === 0 ? (
+                    <Text style={styles.helperText}>
+                      {formValues.yearLevel
+                        ? 'No sections are configured for this year level.'
+                        : 'Select a year level to see its sections.'}
+                    </Text>
+                  ) : (
+                    availableSections.map((section) => {
+                      const active = formValues.section === section;
+                      return (
+                        <Pressable
+                          key={section}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
+                          onPress={() => updateForm('section', section)}
+                          style={[styles.sectionChip, active && styles.sectionChipActive]}
+                        >
+                          <Text
+                            style={[
+                              styles.sectionChipText,
+                              active && styles.sectionChipTextActive,
+                            ]}
+                          >
+                            {section}
+                          </Text>
+                        </Pressable>
+                      );
+                    })
+                  )}
+                </View>
+              </View>
+
+              <View style={styles.formField}>
                 <Text style={styles.formLabel}>Department</Text>
                 <View style={styles.departmentInput}>
                   <Text style={styles.departmentInputText}>Information Technology</Text>
                 </View>
                 <Text style={styles.helperText}>
-                  You can enroll this student in subjects after saving.
+                  The department and school year are assigned automatically from your account
+                  and Settings.
                 </Text>
               </View>
               {formMessage ? <Text style={styles.formMessage}>{formMessage}</Text> : null}
@@ -1081,274 +1284,34 @@ export default function PcStudents() {
             <View style={styles.flowFooter}>
               <Pressable
                 accessibilityRole="button"
+                disabled={submitting}
                 onPress={handleAddStudent}
-                style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  (pressed || submitting) && styles.pressed,
+                ]}
               >
-                <Text style={styles.primaryButtonText}>Add student</Text>
+                {submitting ? (
+                  <ActivityIndicator size="small" color={colors.white} />
+                ) : (
+                  <Text style={styles.primaryButtonText}>Add student</Text>
+                )}
               </Pressable>
             </View>
           </>
-        )}
-
-        {(page === 'import-select' || page === 'import-review' || page === 'import-complete') && (
-          <ImportFlow
-            page={page}
-            activeCount={activeCount}
-            templateMessage={templateMessage}
-            onDownloadTemplate={() =>
-              setTemplateMessage('Template download is not connected yet.')
-            }
-            onBack={goBackFromFlow}
-            onChooseFile={() => setPage('import-review')}
-            onImport={() => {
-              setActiveCount((current) => current + 24);
-              setStudents((current) => {
-                const existingIds = new Set(current.map((student) => student.id));
-                const importedStudents = previewStudents
-                  .filter((student) => !existingIds.has(student.id))
-                  .map((student) => ({
-                    ...student,
-                    department: 'BS Information Technology',
-                    status: 'Active',
-                    subjects: [],
-                  }));
-                return [...importedStudents, ...current];
-              });
-              setPage('import-complete');
-            }}
-            onViewStudents={() => setPage('list')}
-          />
-        )}
-
-        {subjectToRemove && selectedStudent && (
-          <ConfirmationDialog
-            title="Remove enrollment?"
-            description={`Remove ${selectedStudent.name} from ${subjectToRemove.code} · ${subjectToRemove.title}? Their profile and other enrollments will stay unchanged.`}
-            confirmLabel="Remove enrollment"
-            onConfirm={handleRemoveEnrollment}
-            onCancel={() => setSubjectToRemove(null)}
-          />
         )}
 
         {archiveVisible && selectedStudent && (
           <ConfirmationDialog
-            title={`Archive ${selectedStudent.name.split(' ')[0]}?`}
-            description={`${selectedStudent.name} (${selectedStudent.id}) will leave the active list. Their profile and enrollments will be kept in the read-only archive.`}
-            confirmLabel="Archive student"
-            onConfirm={handleArchiveStudent}
-            onCancel={() => {
-              setArchiveVisible(false);
-              setArchiveReasonOpen(false);
-            }}
-          >
-            <View style={styles.archiveReasonField}>
-              <Text style={styles.archiveReasonLabel}>Archive reason</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Archive reason: ${archiveReason}`}
-                accessibilityState={{ expanded: archiveReasonOpen }}
-                onPress={() => setArchiveReasonOpen((current) => !current)}
-                style={styles.archiveReasonSelect}
-              >
-                <Text style={styles.archiveReasonText}>{archiveReason}</Text>
-                <Ionicons
-                  name={archiveReasonOpen ? 'chevron-up' : 'chevron-down'}
-                  size={16}
-                  color={colors.secondary}
-                />
-              </Pressable>
-              {archiveReasonOpen && (
-                <View style={styles.archiveReasonOptions}>
-                  {archiveReasons.map((reason) => (
-                    <Pressable
-                      key={reason}
-                      accessibilityRole="button"
-                      onPress={() => {
-                        setArchiveReason(reason);
-                        setArchiveReasonOpen(false);
-                      }}
-                      style={styles.archiveReasonOption}
-                    >
-                      <Text style={styles.archiveReasonText}>{reason}</Text>
-                    </Pressable>
-                  ))}
-                </View>
-              )}
-            </View>
-          </ConfirmationDialog>
+            title="Archive is managed by the super admin"
+            description={`${selectedStudent.name} (${selectedStudent.studentId}) can only be archived or restored from the super admin archive screen. Program chairs can set a student inactive instead.`}
+            icon="archive-outline"
+            infoOnly
+            onCancel={() => setArchiveVisible(false)}
+          />
         )}
       </View>
     </SafeAreaView>
-  );
-}
-
-function ImportFlow({
-  page,
-  activeCount,
-  templateMessage,
-  onDownloadTemplate,
-  onBack,
-  onChooseFile,
-  onImport,
-  onViewStudents,
-}) {
-  if (page === 'import-complete') {
-    return (
-      <>
-        <PageHeader title="Import complete" onBack={onBack} />
-        <View style={styles.importCompleteContent}>
-          <View style={styles.completeCard}>
-            <View style={styles.completeIcon}>
-              <Ionicons name="checkmark" size={25} color="#16845A" />
-            </View>
-            <Text style={styles.completeTitle}>24 students added</Text>
-            <Text style={styles.completeDescription}>
-              Your import is complete. All 24 students are now active in your department.
-            </Text>
-          </View>
-          <View style={styles.importSummary}>
-            <SummaryRow label="Imported" value="24 students" />
-            <SummaryRow label="Skipped" value="0 rows" />
-            <SummaryRow label="Department" value="Information Technology" />
-          </View>
-          <View style={styles.nextStep}>
-            <Ionicons name="information-circle-outline" size={18} color={colors.blue} />
-            <View style={styles.nextStepCopy}>
-              <Text style={styles.nextStepTitle}>Next: add subject enrollments</Text>
-              <Text style={styles.nextStepDescription}>
-                Open a student to assign their subjects.
-              </Text>
-            </View>
-          </View>
-          <View style={styles.flowFooter}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={onViewStudents}
-              style={styles.primaryButton}
-            >
-              <Text style={styles.primaryButtonText}>View {activeCount} students</Text>
-            </Pressable>
-          </View>
-        </View>
-      </>
-    );
-  }
-
-  return (
-    <>
-      <PageHeader title={page === 'import-select' ? 'Import students' : 'Review import'} onBack={onBack} />
-      <ScrollView
-        contentContainerStyle={styles.importContent}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.stepHeader}>
-          <Text style={styles.stepText}>STEP {page === 'import-select' ? '1' : '2'} OF 3</Text>
-          <Text style={styles.stepAction}>
-            {page === 'import-select' ? 'Choose a file' : 'Review students'}
-          </Text>
-        </View>
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, page === 'import-review' && styles.progressHalf]} />
-        </View>
-
-        {page === 'import-select' ? (
-          <>
-            <Text style={styles.importHeading}>Bring your student list.</Text>
-            <Text style={styles.importDescription}>
-              Add students to Information Technology using a CSV file. Existing records will not be
-              overwritten.
-            </Text>
-            <View style={styles.fileCard}>
-              <Ionicons name="document-text-outline" size={25} color={colors.blue} />
-              <Text style={styles.fileTitle}>Select a CSV from your device</Text>
-              <Text style={styles.fileHint}>CSV only · up to 5 MB / 1,000 rows</Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onChooseFile}
-                style={styles.primaryButton}
-              >
-                <Ionicons name="cloud-upload-outline" size={17} color={colors.white} />
-                <Text style={styles.primaryButtonText}>Choose a file</Text>
-              </Pressable>
-            </View>
-            <View style={styles.requiredCard}>
-              <Text style={styles.requiredTitle}>Required columns</Text>
-              <Text style={styles.requiredColumns}>student_id, full_name, email, year_level</Text>
-              <Text style={styles.helperText}>
-                Year level must be 1–4. Student IDs and email addresses must be unique.
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onDownloadTemplate}
-                style={styles.templateButton}
-              >
-                <Ionicons name="download-outline" size={15} color={colors.blue} />
-                <Text style={styles.templateButtonText}>Download CSV template</Text>
-              </Pressable>
-              {templateMessage ? (
-                <Text style={styles.templateMessage}>{templateMessage}</Text>
-              ) : null}
-            </View>
-            <Text style={styles.importNote}>
-              Department is assigned automatically. Subjects are managed after import.
-            </Text>
-            <View style={styles.flowFooter}>
-              <Pressable disabled style={[styles.primaryButton, styles.disabledButton]}>
-                <Text style={styles.disabledButtonText}>Review file</Text>
-              </Pressable>
-            </View>
-          </>
-        ) : (
-          <>
-            <View style={styles.fileNameCard}>
-              <Ionicons name="document-text-outline" size={20} color={colors.blue} />
-              <View style={styles.fileNameCopy}>
-                <Text style={styles.fileName}>it_students_2026.csv</Text>
-                <Text style={styles.fileHint}>24 students · 6.2 KB</Text>
-              </View>
-            </View>
-            <View style={styles.readyNotice}>
-              <Ionicons name="checkmark-circle" size={18} color="#16845A" />
-              <View>
-                <Text style={styles.readyTitle}>All 24 rows are ready</Text>
-                <Text style={styles.readyDescription}>No duplicates or missing fields found.</Text>
-              </View>
-            </View>
-            <Text style={styles.previewTitle}>Preview · first 3 students</Text>
-            {previewStudents.map((student) => (
-              <View key={student.id} style={styles.previewCard}>
-                <Text style={styles.previewName}>{student.name}</Text>
-                <Text style={styles.previewMeta}>
-                  {student.id} · {student.yearLevel}
-                </Text>
-              </View>
-            ))}
-            <Text style={styles.importNote}>
-              24 new students will be added to Information Technology. Nothing is imported until
-              you confirm.
-            </Text>
-            <View style={styles.flowFooter}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onImport}
-                style={styles.primaryButton}
-              >
-                <Text style={styles.primaryButtonText}>Import 24 students</Text>
-              </Pressable>
-            </View>
-          </>
-        )}
-      </ScrollView>
-    </>
-  );
-}
-
-function SummaryRow({ label, value }) {
-  return (
-    <View style={styles.summaryRow}>
-      <Text style={styles.summaryLabel}>{label}</Text>
-      <Text style={styles.summaryValue}>{value}</Text>
-    </View>
   );
 }
 
@@ -2342,4 +2305,85 @@ const styles = StyleSheet.create({
     fontSize: 9,
     marginTop: 3,
   },
+  inactiveBadge: {
+    backgroundColor: '#EEF2F7',
+  },
+  inactiveBadgeText: {
+    color: colors.secondary,
+  },
+  blockedBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 7,
+    backgroundColor: colors.blockedBackground,
+  },
+  blockedBadgeText: {
+    color: colors.blockedText,
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: '600',
+  },
+  accessBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 7,
+    backgroundColor: colors.activeBackground,
+  },
+  accessBadgeText: {
+    color: colors.activeText,
+    fontSize: 9,
+    lineHeight: 12,
+    fontWeight: '600',
+  },
+  enrollmentLoader: {
+    paddingVertical: 22,
+  },
+  inlineError: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderRadius: 11,
+    backgroundColor: '#FFF0F1',
+    marginBottom: 9,
+  },
+  inlineErrorText: {
+    flex: 1,
+    color: '#B4233A',
+    fontSize: 10,
+    lineHeight: 14,
+  },
+  inlineRetryText: {
+    color: colors.blue,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  sectionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  sectionChip: {
+    minWidth: 38,
+    height: 38,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 9,
+    backgroundColor: colors.white,
+  },
+  sectionChipActive: {
+    backgroundColor: colors.blue,
+  },
+  sectionChipText: {
+    color: colors.text,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  sectionChipTextActive: {
+    color: colors.white,
+  },
 });
+

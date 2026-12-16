@@ -16,20 +16,79 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { loginAPI } from './../../api/Login/login';
+import { googleLoginAPI, loginAPI } from './../../api/Login/login';
+import { signInWithGoogle } from './../../helpers/googleSignIn';
+
+const ROLE_ROUTES = {
+  student: '/students/dashboard_student',
+  program_chair: '/programchair/ProgramChairDashboard',
+  instructor: '/instructor/dashboard',
+  superadmin: '/superadmin/saDashboard',
+  admin: '/superadmin/saDashboard',
+  super_admin: '/superadmin/saDashboard',
+};
+
+const normalizeRole = (role) =>
+  typeof role === 'string' ? role.trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
 
 const getDashboardRoute = (user) => {
+<<<<<<< Updated upstream
   const role = typeof user?.role === 'string' ? user.role.trim().toLowerCase() : '';
   return role === 'student'
     ? '/students/dashboard_student'
     : '/superadmin/saDashboard';
+=======
+  const role = normalizeRole(user?.role);
+  return ROLE_ROUTES[role] || '/superadmin/saDashboard';
+};
+
+const extractMessage = (error) => {
+  const data = error?.response?.data;
+  const status = error?.response?.status;
+  const validation = data?.errors && typeof data.errors === 'object'
+    ? Object.values(data.errors).flat().find(Boolean)
+    : null;
+  if (validation) return String(validation);
+  if (status === 0 || !error?.response) {
+    return 'Cannot reach the server. Check your connection and try again.';
+  }
+  if (status === 401) {
+    return data?.message || 'Invalid email or password.';
+  }
+  if (status === 403) {
+    return data?.message || 'This account does not have access to this sign-in.';
+  }
+  if (status === 429) {
+    return 'Too many sign-in attempts. Wait a minute and try again.';
+  }
+  return data?.message || error?.message || 'Sign-in failed. Please try again.';
+};
+
+const persistSession = async (response) => {
+  const payload = response?.data ?? response;
+  const token = payload?.token ?? payload?.access_token ?? payload?.data?.token;
+  const user =
+    payload?.user ??
+    payload?.data?.user ??
+    (payload?.role ? payload : null);
+
+  if (!token || !user) {
+    throw new Error('The sign-in response did not include a session.');
+  }
+
+  await AsyncStorage.setItem('token', token);
+  await AsyncStorage.setItem('user', JSON.stringify(user));
+  return user;
+>>>>>>> Stashed changes
 };
 
 export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [feedback, setFeedback] = useState('');
+  const [isGooglePending, setIsGooglePending] = useState(false);
 
+<<<<<<< Updated upstream
   const { mutateAsync: loginFunction, isPending } = useMutation({
     mutationKey: ['login-api'],
     mutationFn: (data) => loginAPI(data),
@@ -61,6 +120,28 @@ export default function LoginScreen() {
     },
   });
 
+=======
+  const completeLogin = async (response) => {
+    try {
+      const user = await persistSession(response);
+      setFeedback('');
+      router.replace(getDashboardRoute(user));
+    } catch (error) {
+      console.error('Error saving session:', error);
+      setFeedback(error?.message || 'Signed in, but the session could not be saved.');
+    }
+  };
+
+  const { mutateAsync: loginFunction, isPending: isPasswordPending } = useMutation({
+    mutationKey: ['login-api'],
+    mutationFn: (data) => loginAPI(data),
+    onSuccess: completeLogin,
+    onError: (error) => setFeedback(extractMessage(error)),
+  });
+
+  const isPending = isPasswordPending || isGooglePending;
+
+>>>>>>> Stashed changes
   useEffect(() => {
     let isMounted = true;
 
@@ -97,6 +178,10 @@ export default function LoginScreen() {
       setFeedback('Email and password are required.');
       return;
     }
+    if (!trimmedEmail.includes('@')) {
+      setFeedback('Enter a valid email address.');
+      return;
+    }
 
     try {
       await loginFunction({ email: trimmedEmail, password });
@@ -105,8 +190,28 @@ export default function LoginScreen() {
     }
   };
 
+<<<<<<< Updated upstream
   const handleGoogleSignInPress = () => {
     setFeedback('Google sign-in is not connected yet.');
+=======
+  const handleGooglePress = async () => {
+    if (isPending) return;
+    setFeedback('');
+    setIsGooglePending(true);
+    try {
+      const idToken = await signInWithGoogle();
+      if (!idToken) return; // user cancelled the Google sheet
+      await completeLogin(await googleLoginAPI(idToken));
+    } catch (error) {
+      setFeedback(
+        error?.response
+          ? extractMessage(error)
+          : error?.message || 'Google sign-in failed. Please try again.',
+      );
+    } finally {
+      setIsGooglePending(false);
+    }
+>>>>>>> Stashed changes
   };
 
   return (
@@ -186,12 +291,35 @@ export default function LoginScreen() {
                 (pressed || isPending) && styles.buttonPressed,
               ]}
             >
-              {isPending ? (
+              {isPasswordPending ? (
                 <ActivityIndicator size="small" color="#172D66" />
               ) : (
                 <Text style={styles.signInText}>Sign In</Text>
               )}
             </Pressable>
+
+            <View style={styles.dividerRow}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>or</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={isPending}
+              onPress={handleGooglePress}
+              style={({ pressed }) => [
+                styles.googleButton,
+                (pressed || isPending) && styles.buttonPressed,
+              ]}
+            >
+              {isGooglePending ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <Text style={styles.googleButtonText}>Continue with Google</Text>
+              )}
+            </Pressable>
+            <Text style={styles.googleHint}>Program Chair accounts sign in with Google.</Text>
 
             {feedback ? <Text style={styles.feedback}>{feedback}</Text> : null}
           </View>
@@ -303,8 +431,43 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '800',
   },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 18,
+    marginBottom: 14,
+  },
+  dividerLine: {
+    flex: 1,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: '#4A6298',
+  },
+  dividerText: {
+    color: '#C8D7EA',
+    fontSize: 11,
+  },
+  googleButton: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: '#C8D7EA',
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  googleButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  googleHint: {
+    color: '#C8D7EA',
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 8,
+  },
   feedback: {
-    color: '#E0E7F7',
+    color: '#FFD7DC',
     fontSize: 12,
     textAlign: 'center',
     marginTop: 12,
