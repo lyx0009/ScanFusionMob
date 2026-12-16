@@ -32,12 +32,6 @@ const normalizeRole = (role) =>
   typeof role === 'string' ? role.trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
 
 const getDashboardRoute = (user) => {
-<<<<<<< Updated upstream
-  const role = typeof user?.role === 'string' ? user.role.trim().toLowerCase() : '';
-  return role === 'student'
-    ? '/students/dashboard_student'
-    : '/superadmin/saDashboard';
-=======
   const role = normalizeRole(user?.role);
   return ROLE_ROUTES[role] || '/superadmin/saDashboard';
 };
@@ -79,7 +73,6 @@ const persistSession = async (response) => {
   await AsyncStorage.setItem('token', token);
   await AsyncStorage.setItem('user', JSON.stringify(user));
   return user;
->>>>>>> Stashed changes
 };
 
 export default function LoginScreen() {
@@ -88,39 +81,6 @@ export default function LoginScreen() {
   const [feedback, setFeedback] = useState('');
   const [isGooglePending, setIsGooglePending] = useState(false);
 
-<<<<<<< Updated upstream
-  const { mutateAsync: loginFunction, isPending } = useMutation({
-    mutationKey: ['login-api'],
-    mutationFn: (data) => loginAPI(data),
-    onSuccess: async (response) => {
-      try {
-        const token = response?.token ?? response?.data?.token;
-        const user = response?.user ?? response?.data?.user;
-
-        if (token) {
-          await AsyncStorage.setItem('token', token);
-        }
-        if (user) {
-          await AsyncStorage.setItem('user', JSON.stringify(user));
-        }
-
-        setFeedback('');
-        router.replace(getDashboardRoute(user));
-      } catch (error) {
-        console.error('Error saving session:', error);
-        setFeedback('Login success, pero may error sa pag-save ng session.');
-      }
-    },
-    onError: (error) => {
-      const message =
-        error?.response?.data?.message ||
-        error?.message ||
-        'Invalid email or password.';
-      setFeedback(message);
-    },
-  });
-
-=======
   const completeLogin = async (response) => {
     try {
       const user = await persistSession(response);
@@ -141,7 +101,6 @@ export default function LoginScreen() {
 
   const isPending = isPasswordPending || isGooglePending;
 
->>>>>>> Stashed changes
   useEffect(() => {
     let isMounted = true;
 
@@ -190,10 +149,6 @@ export default function LoginScreen() {
     }
   };
 
-<<<<<<< Updated upstream
-  const handleGoogleSignInPress = () => {
-    setFeedback('Google sign-in is not connected yet.');
-=======
   const handleGooglePress = async () => {
     if (isPending) return;
     setFeedback('');
@@ -211,7 +166,6 @@ export default function LoginScreen() {
     } finally {
       setIsGooglePending(false);
     }
->>>>>>> Stashed changes
   };
 
   return (
@@ -263,25 +217,6 @@ export default function LoginScreen() {
               />
             </View>
 
-            <View style={styles.separator}>
-              <View style={styles.separatorLine} />
-              <Text style={styles.separatorText}>or</Text>
-              <View style={styles.separatorLine} />
-            </View>
-
-            <Pressable
-              accessibilityRole="button"
-              disabled={isPending}
-              onPress={handleGoogleSignInPress}
-              style={({ pressed }) => [
-                styles.googleButton,
-                (pressed || isPending) && styles.buttonPressed,
-              ]}
-            >
-              <FontAwesome name="google" size={17} color="#4285F4" />
-              <Text style={styles.googleButtonText}>Sign in with Google Account</Text>
-            </Pressable>
-
             <Pressable
               accessibilityRole="button"
               disabled={isPending}
@@ -314,9 +249,12 @@ export default function LoginScreen() {
               ]}
             >
               {isGooglePending ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
+                <ActivityIndicator size="small" color="#4285F4" />
               ) : (
-                <Text style={styles.googleButtonText}>Continue with Google</Text>
+                <>
+                  <FontAwesome name="google" size={17} color="#4285F4" />
+                  <Text style={styles.googleButtonText}>Continue with Google</Text>
+                </>
               )}
             </Pressable>
             <Text style={styles.googleHint}>Program Chair accounts sign in with Google.</Text>
@@ -384,37 +322,6 @@ const styles = StyleSheet.create({
     color: '#1E2A44',
     fontSize: 13,
   },
-  separator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 1,
-    marginBottom: 13,
-  },
-  separatorLine: {
-    height: 1,
-    flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.42)',
-  },
-  separatorText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-  },
-  googleButton: {
-    minHeight: 44,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    paddingHorizontal: 10,
-  },
-  googleButtonText: {
-    color: '#263248',
-    fontSize: 12,
-    fontWeight: '500',
-  },
   signInButton: {
     minHeight: 44,
     backgroundColor: '#FFFFFF',
@@ -449,15 +356,17 @@ const styles = StyleSheet.create({
   },
   googleButton: {
     minHeight: 44,
-    borderWidth: 1,
-    borderColor: '#C8D7EA',
+    backgroundColor: '#FFFFFF',
     borderRadius: 9,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 12,
+    paddingHorizontal: 10,
   },
   googleButtonText: {
-    color: '#FFFFFF',
-    fontSize: 14,
+    color: '#263248',
+    fontSize: 13,
     fontWeight: '700',
   },
   googleHint: {
