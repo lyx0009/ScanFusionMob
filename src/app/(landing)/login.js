@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { FontAwesome } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { router } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
