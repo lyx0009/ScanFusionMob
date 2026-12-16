@@ -1,76 +1,313 @@
-import React, { useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
+import { useEffect, useMemo, useState } from 'react';
 import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
-  View,
-  ScrollView,
   TouchableOpacity,
-  StatusBar,
+  View,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
 
-const STUDENT_INITIALS = 'IM';
-const SELECTED_INSTRUCTOR = 'Dr. Amara Villanueva-Reyes';
+const colors = {
+  navy: '#1C3A60',
+  text: '#172A45',
+  secondary: '#586F8C',
+  blue: '#2D63FF',
+  border: '#DCE6F2',
+  lightBlue: '#E8F0FF',
+  softGreenBg: '#E6F5EC',
+  green: '#16A34A',
+  white: '#FFFFFF',
+  background: '#F7F9FC',
+  overlay: 'rgba(15, 23, 42, 0.42)',
+};
 
-const SCHEDULE_GROUPS = [
+const INSTRUCTORS = [
   {
-    id: 'g-1',
-    day: 'Tue, Dec 8',
-    slots: [
+    id: 'inst-1',
+    name: 'Dr. Amara Villanueva-Reyes',
+    shortName: 'Dr. Villanueva-Reyes',
+    department: 'Applied Statistics',
+    scheduleGroups: [
       {
-        id: 's-1',
-        time: '10:00–11:30 AM',
-        audience: 'All students',
-        note: 'Room B214 · Bring your questions or draft work.',
+        id: 'g-1',
+        day: 8,
+        dayLabel: 'Tue, Dec 8',
+        slots: [
+          {
+            id: 's-1',
+            time: '10:00–11:30 AM',
+            audience: 'All students',
+            note: 'Room B214 · Bring your questions or draft work.',
+          },
+        ],
+      },
+      {
+        id: 'g-2',
+        day: 10,
+        dayLabel: 'Thu, Dec 10',
+        slots: [
+          {
+            id: 's-2',
+            time: '2:00–3:00 PM',
+            audience: 'STAT 204 students',
+            note: 'Room B214 · Quiz review and study support.',
+          },
+        ],
+      },
+      {
+        id: 'g-3',
+        day: 14,
+        dayLabel: 'Mon, Dec 14',
+        slots: [
+          {
+            id: 's-3',
+            time: '1:00–2:30 PM',
+            audience: 'All students',
+            note: 'Room B214 · Open consultation hours.',
+          },
+        ],
       },
     ],
   },
   {
-    id: 'g-2',
-    day: 'Thu, Dec 10',
-    slots: [
-      {
-        id: 's-2',
-        time: '2:00–3:00 PM',
-        audience: 'STAT 204 students',
-        note: 'Room B214 · Quiz review and study support.',
-      },
-    ],
-  },
-  {
-    id: 'g-3',
-    day: 'Mon, Dec 14',
-    slots: [
-      {
-        id: 's-3',
-        time: '1:00–2:30 PM',
-        audience: 'All students',
-        note: 'Room B214 · Open consultation hours.',
-      },
-    ],
+    id: 'inst-2',
+    name: 'Prof. Mateo Santiago',
+    shortName: 'Prof. Santiago',
+    department: 'Research Methods · Data Literacy',
+    scheduleGroups: [],
   },
 ];
 
+const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+
+// December 2026 starts on Tuesday (index 1 in Mon-Sun grid)
+const DECEMBER_2026_CELLS = [
+  { key: 'pad-0', day: null },
+  ...Array.from({ length: 31 }, (_, i) => ({ key: `dec-${i + 1}`, day: i + 1 })),
+  { key: 'pad-1', day: null },
+  { key: 'pad-2', day: null },
+  { key: 'pad-3', day: null },
+];
+
 export default function ConsultStudent() {
+  const [selectedInstructorId, setSelectedInstructorId] = useState('inst-1');
+  const [instructorSheetOpen, setInstructorSheetOpen] = useState(false);
+
   const [viewMode, setViewMode] = useState('List');
+  const [selectedDay, setSelectedDay] = useState(null);
+
+  const [accountInfo, setAccountInfo] = useState({
+    fullName: 'Isabella Marie Del Rosario-Mendoza',
+    email: 'isabella.mendoza@northbridge.edu',
+  });
+
+  const [accountSheetOpen, setAccountSheetOpen] = useState(false);
+  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
+  const [signedOut, setSignedOut] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+
+  const selectedInstructor = useMemo(
+    () =>
+      INSTRUCTORS.find((inst) => inst.id === selectedInstructorId) || INSTRUCTORS[0],
+    [selectedInstructorId],
+  );
+
+  const scheduleGroups = selectedInstructor.scheduleGroups || [];
+  const hasAvailability = scheduleGroups.length > 0;
+
+  const availableByDay = useMemo(() => {
+    const map = {};
+    scheduleGroups.forEach((group) => {
+      map[group.day] = group;
+    });
+    return map;
+  }, [scheduleGroups]);
+
+  const calendarRows = useMemo(() => {
+    const rows = [];
+    for (let i = 0; i < DECEMBER_2026_CELLS.length; i += 7) {
+      rows.push(DECEMBER_2026_CELLS.slice(i, i + 7));
+    }
+    return rows;
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadStudentProfile = async () => {
+      try {
+        const storedUser = await AsyncStorage.getItem('user');
+        if (!storedUser) return;
+
+        const user = JSON.parse(storedUser);
+        const fullName =
+          typeof user?.name === 'string' && user.name.trim()
+            ? user.name.trim()
+            : [user?.first_name ?? user?.firstName, user?.last_name ?? user?.lastName]
+                .filter((v) => typeof v === 'string' && v.trim())
+                .join(' ')
+                .trim();
+
+        const resolvedFirst =
+          user?.first_name ??
+          user?.firstName ??
+          (fullName ? fullName.split(/\s+/)[0] : '');
+
+        if (!isMounted) return;
+
+        setAccountInfo({
+          fullName: fullName || resolvedFirst || 'Student User',
+          email:
+            typeof user?.email === 'string' && user.email.trim()
+              ? user.email.trim()
+              : 'student@scanfusion.edu',
+        });
+      } catch (error) {
+        console.error('Could not load student profile:', error);
+      }
+    };
+
+    loadStudentProfile();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const handleSelectInstructor = (instructorId) => {
+    setSelectedInstructorId(instructorId);
+    setSelectedDay(null);
+    setInstructorSheetOpen(false);
+  };
+
+  const openAccountSheet = () => {
+    setLogoutConfirmOpen(false);
+    setAccountSheetOpen(true);
+  };
+
+  const closeAccountFlow = () => {
+    setAccountSheetOpen(false);
+    setLogoutConfirmOpen(false);
+  };
+
+  const handleOpenLogoutConfirm = () => {
+    setAccountSheetOpen(false);
+    setLogoutConfirmOpen(true);
+  };
+
+  const handleStaySignedIn = () => {
+    setLogoutConfirmOpen(false);
+  };
+
+  const handleConfirmLogout = async () => {
+    try {
+      setLoggingOut(true);
+      await AsyncStorage.multiRemove(['user', 'token', 'auth_token']).catch(
+        () => null,
+      );
+      setLogoutConfirmOpen(false);
+      setAccountSheetOpen(false);
+      setSignedOut(true);
+    } catch (error) {
+      console.error('Logout error:', error);
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  const handleSignInAgain = () => {
+    setSignedOut(false);
+    router.replace('/login');
+  };
+
+  const selectedGroup = selectedDay ? availableByDay[selectedDay] : null;
+
+  if (signedOut) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
+
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <View style={styles.brandMark}>
+              <Ionicons name="scan-outline" size={20} color={colors.white} />
+            </View>
+            <View style={styles.brandCopy}>
+              <Text style={styles.brandName}>ScanFusion</Text>
+              <Text style={styles.brandRole}>STUDENT</Text>
+            </View>
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.eyebrow}>SCANFUSION</Text>
+          <Text style={styles.title}>You&apos;re signed out</Text>
+          <Text style={styles.subtitle}>Your learning progress is saved.</Text>
+
+          <View style={styles.signedOutCard}>
+            <View style={styles.checkCircle}>
+              <Ionicons name="checkmark" size={21} color={colors.green} />
+            </View>
+            <Text style={styles.signedOutTitle}>See you soon</Text>
+            <Text style={styles.signedOutText}>
+              Sign in again to explore the student experience again.
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleSignInAgain}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.primaryButtonText}>Sign in again</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <StatusBar barStyle="dark-content" backgroundColor="#FFFFFF" />
+      <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
 
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Consult</Text>
+        <View style={styles.headerLeft}>
+          <View style={styles.brandMark}>
+            <Ionicons name="scan-outline" size={20} color={colors.white} />
+          </View>
+          <View style={styles.brandCopy}>
+            <Text style={styles.brandName}>ScanFusion</Text>
+            <Text style={styles.brandRole}>STUDENT</Text>
+          </View>
+        </View>
 
-        <TouchableOpacity
-          style={styles.avatarBtn}
-          activeOpacity={0.75}
-          onPress={() => router.navigate('/students/profile_student')}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open account menu"
+          onPress={openAccountSheet}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.profileButton,
+            pressed && styles.pressed,
+          ]}
         >
-          <Text style={styles.avatarText}>{STUDENT_INITIALS}</Text>
-        </TouchableOpacity>
+          <Ionicons name="person-outline" size={20} color={colors.text} />
+        </Pressable>
       </View>
 
       {/* Content */}
@@ -87,16 +324,16 @@ export default function ConsultStudent() {
         <TouchableOpacity
           style={styles.selectorCard}
           activeOpacity={0.85}
-          onPress={() => {}}
+          onPress={() => setInstructorSheetOpen(true)}
         >
           <View style={styles.selectorIconBox}>
-            <Ionicons name="chatbox-outline" size={20} color="#2563EB" />
+            <Ionicons name="chatbox-outline" size={20} color={colors.blue} />
           </View>
           <View style={styles.selectorBody}>
-            <Text style={styles.instructorName}>{SELECTED_INSTRUCTOR}</Text>
+            <Text style={styles.instructorName}>{selectedInstructor.name}</Text>
             <Text style={styles.selectHint}>SELECT INSTRUCTOR</Text>
           </View>
-          <Ionicons name="chevron-forward" size={20} color="#2563EB" />
+          <Ionicons name="chevron-forward" size={18} color={colors.blue} />
         </TouchableOpacity>
 
         {/* Walk-in Notice */}
@@ -107,74 +344,178 @@ export default function ConsultStudent() {
           </Text>
         </View>
 
-        {/* List / Calendar Toggle */}
-        <View style={styles.toggleRow}>
-          <TouchableOpacity
-            style={[
-              styles.toggleBtn,
-              viewMode === 'List' ? styles.toggleActive : styles.toggleInactive,
-            ]}
-            activeOpacity={0.85}
-            onPress={() => setViewMode('List')}
-          >
-            <Text
-              style={[
-                styles.toggleText,
-                viewMode === 'List' ? styles.toggleTextActive : styles.toggleTextInactive,
-              ]}
-            >
-              List
-            </Text>
-          </TouchableOpacity>
+        {hasAvailability ? (
+          <>
+            {/* List / Calendar Toggle */}
+            <View style={styles.toggleRow}>
+              <TouchableOpacity
+                style={[
+                  styles.toggleBtn,
+                  viewMode === 'List' ? styles.toggleActive : styles.toggleInactive,
+                ]}
+                activeOpacity={0.85}
+                onPress={() => setViewMode('List')}
+              >
+                <Text
+                  style={[
+                    styles.toggleText,
+                    viewMode === 'List'
+                      ? styles.toggleTextActive
+                      : styles.toggleTextInactive,
+                  ]}
+                >
+                  List
+                </Text>
+              </TouchableOpacity>
 
-          <TouchableOpacity
-            style={[
-              styles.toggleBtn,
-              viewMode === 'Calendar' ? styles.toggleActive : styles.toggleInactive,
-            ]}
-            activeOpacity={0.85}
-            onPress={() => setViewMode('Calendar')}
-          >
-            <Text
-              style={[
-                styles.toggleText,
-                viewMode === 'Calendar'
-                  ? styles.toggleTextActive
-                  : styles.toggleTextInactive,
-              ]}
-            >
-              Calendar
-            </Text>
-          </TouchableOpacity>
-        </View>
+              <TouchableOpacity
+                style={[
+                  styles.toggleBtn,
+                  viewMode === 'Calendar'
+                    ? styles.toggleActive
+                    : styles.toggleInactive,
+                ]}
+                activeOpacity={0.85}
+                onPress={() => setViewMode('Calendar')}
+              >
+                <Text
+                  style={[
+                    styles.toggleText,
+                    viewMode === 'Calendar'
+                      ? styles.toggleTextActive
+                      : styles.toggleTextInactive,
+                  ]}
+                >
+                  Calendar
+                </Text>
+              </TouchableOpacity>
+            </View>
 
-        {viewMode === 'List' ? (
-          <View style={styles.groupsWrap}>
-            {SCHEDULE_GROUPS.map((group) => (
-              <View key={group.id} style={styles.dayBlock}>
-                <Text style={styles.dayLabel}>{group.day}</Text>
-                {group.slots.map((slot) => (
-                  <View key={slot.id} style={styles.slotCard}>
-                    <View style={styles.clockBox}>
-                      <Ionicons name="time-outline" size={22} color="#2563EB" />
-                    </View>
-                    <View style={styles.slotBody}>
-                      <Text style={styles.slotTime}>{slot.time}</Text>
-                      <Text style={styles.slotAudience}>{slot.audience}</Text>
-                      <Text style={styles.slotNote}>{slot.note}</Text>
-                    </View>
+            {viewMode === 'List' ? (
+              <View style={styles.groupsWrap}>
+                {scheduleGroups.map((group) => (
+                  <View key={group.id} style={styles.dayBlock}>
+                    <Text style={styles.dayLabel}>{group.dayLabel}</Text>
+                    {group.slots.map((slot) => (
+                      <View key={slot.id} style={styles.slotCard}>
+                        <View style={styles.clockBox}>
+                          <Ionicons name="time-outline" size={20} color={colors.blue} />
+                        </View>
+                        <View style={styles.slotBody}>
+                          <Text style={styles.slotTime}>{slot.time}</Text>
+                          <Text style={styles.slotAudience}>{slot.audience}</Text>
+                          <Text style={styles.slotNote}>{slot.note}</Text>
+                        </View>
+                      </View>
+                    ))}
                   </View>
                 ))}
               </View>
-            ))}
-          </View>
+            ) : (
+              <View style={styles.calendarCard}>
+                <Text style={styles.calendarMonthTitle}>December 2026</Text>
+
+                <View style={styles.weekdayRow}>
+                  {WEEKDAY_HEADERS.map((label, idx) => (
+                    <Text key={`wd-${idx}`} style={styles.weekdayText}>
+                      {label}
+                    </Text>
+                  ))}
+                </View>
+
+                {calendarRows.map((row, rIdx) => (
+                  <View key={`row-${rIdx}`} style={styles.weekRow}>
+                    {row.map((cell) => {
+                      if (!cell.day) {
+                        return (
+                          <View key={cell.key} style={styles.dayCell}>
+                            <Text style={styles.emptyDot}>·</Text>
+                          </View>
+                        );
+                      }
+
+                      const hasSlot = Boolean(availableByDay[cell.day]);
+                      const isSelected = selectedDay === cell.day;
+
+                      return (
+                        <TouchableOpacity
+                          key={cell.key}
+                          activeOpacity={0.8}
+                          onPress={() =>
+                            setSelectedDay((prev) =>
+                              prev === cell.day ? null : cell.day,
+                            )
+                          }
+                          style={[
+                            styles.dayCell,
+                            hasSlot && styles.availableDayCell,
+                            isSelected && styles.selectedDayCell,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.dayNumberText,
+                              hasSlot && styles.availableDayText,
+                              isSelected && styles.selectedDayText,
+                            ]}
+                          >
+                            {cell.day}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                ))}
+
+                <Text style={styles.calendarHint}>
+                  Blue dates have available hours. Tap a date for details.
+                </Text>
+
+                {selectedDay ? (
+                  <View style={styles.dayDetailBox}>
+                    <Text style={styles.dayDetailHeading}>
+                      {selectedGroup
+                        ? `${selectedGroup.dayLabel} · Available hours`
+                        : `Dec ${selectedDay}, 2026`}
+                    </Text>
+                    {selectedGroup ? (
+                      selectedGroup.slots.map((slot) => (
+                        <View key={slot.id} style={styles.dayDetailSlot}>
+                          <Text style={styles.dayDetailTime}>{slot.time}</Text>
+                          <Text style={styles.dayDetailMeta}>{slot.audience}</Text>
+                          <Text style={styles.dayDetailMeta}>{slot.note}</Text>
+                        </View>
+                      ))
+                    ) : (
+                      <Text style={styles.dayDetailMeta}>
+                        No walk-in consultation hours scheduled on this date.
+                      </Text>
+                    )}
+                  </View>
+                ) : null}
+              </View>
+            )}
+          </>
         ) : (
-          <View style={styles.calendarCard}>
-            <Ionicons name="calendar-outline" size={28} color="#2563EB" />
-            <Text style={styles.calendarTitle}>December 2026 Schedule</Text>
-            <Text style={styles.calendarSub}>
-              Tue, Dec 8 · Thu, Dec 10 · Mon, Dec 14 — Room B214
+          <View style={styles.emptyAvailabilityCard}>
+            <View style={styles.emptyClockIcon}>
+              <Ionicons name="time-outline" size={22} color={colors.blue} />
+            </View>
+            <Text style={styles.emptyAvailabilityTitle}>
+              No upcoming availability
             </Text>
+            <Text style={styles.emptyAvailabilityDesc}>
+              {selectedInstructor.shortName} hasn&apos;t posted consultation hours.
+              Check back later or choose another instructor.
+            </Text>
+
+            <TouchableOpacity
+              style={styles.chooseInstructorBtn}
+              activeOpacity={0.85}
+              onPress={() => setInstructorSheetOpen(true)}
+            >
+              <Text style={styles.chooseInstructorBtnText}>Choose instructor</Text>
+            </TouchableOpacity>
           </View>
         )}
       </ScrollView>
@@ -186,7 +527,7 @@ export default function ConsultStudent() {
           activeOpacity={0.75}
           onPress={() => router.replace('/students/dashboard_student')}
         >
-          <Ionicons name="home-outline" size={20} color="#475569" />
+          <Ionicons name="home-outline" size={20} color={colors.secondary} />
           <Text style={styles.tabText}>Home</Text>
         </TouchableOpacity>
 
@@ -195,7 +536,7 @@ export default function ConsultStudent() {
           activeOpacity={0.75}
           onPress={() => router.replace('/students/learn_student')}
         >
-          <Ionicons name="book-outline" size={20} color="#475569" />
+          <Ionicons name="book-outline" size={20} color={colors.secondary} />
           <Text style={styles.tabText}>Learn</Text>
         </TouchableOpacity>
 
@@ -205,7 +546,7 @@ export default function ConsultStudent() {
           onPress={() => router.replace('/students/scan_student')}
         >
           <View style={styles.scanTabBox}>
-            <Ionicons name="scan" size={20} color="#FFFFFF" />
+            <Ionicons name="scan" size={20} color={colors.white} />
           </View>
           <Text style={styles.tabText}>Scan</Text>
         </TouchableOpacity>
@@ -215,17 +556,171 @@ export default function ConsultStudent() {
           activeOpacity={0.75}
           onPress={() => router.replace('/students/progress_student')}
         >
-          <Ionicons name="bar-chart-outline" size={20} color="#475569" />
+          <Ionicons name="bar-chart-outline" size={20} color={colors.secondary} />
           <Text style={styles.tabText}>Progress</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.tabItem} activeOpacity={1}>
           <View style={styles.activePill}>
-            <Ionicons name="chatbox" size={20} color="#1D5CE5" />
+            <Ionicons name="chatbox" size={20} color={colors.blue} />
           </View>
           <Text style={styles.activeTabText}>Consult</Text>
         </TouchableOpacity>
       </View>
+
+      {/* Sheet: Choose an instructor */}
+      <Modal
+        visible={instructorSheetOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setInstructorSheetOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable
+            style={styles.modalDismiss}
+            onPress={() => setInstructorSheetOpen(false)}
+          />
+          <View style={styles.sheetContainer}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Choose an instructor</Text>
+            <Text style={styles.sheetSubtitle}>
+              Select an instructor to see their walk-in hours.
+            </Text>
+
+            <View style={styles.instructorOptionList}>
+              {INSTRUCTORS.map((inst) => (
+                <TouchableOpacity
+                  key={inst.id}
+                  style={styles.instructorOptionCard}
+                  activeOpacity={0.85}
+                  onPress={() => handleSelectInstructor(inst.id)}
+                >
+                  <View style={styles.selectorIconBox}>
+                    <Ionicons
+                      name="chatbox-outline"
+                      size={18}
+                      color={colors.blue}
+                    />
+                  </View>
+                  <View style={styles.selectorBody}>
+                    <Text style={styles.instructorOptionName}>{inst.name}</Text>
+                    <Text style={styles.instructorOptionDept}>
+                      {inst.department}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name="chevron-forward"
+                    size={18}
+                    color={colors.blue}
+                  />
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setInstructorSheetOpen(false)}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                styles.cancelSpacing,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Sheet 1: Your account */}
+      <Modal
+        visible={accountSheetOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={closeAccountFlow}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={styles.modalDismiss} onPress={closeAccountFlow} />
+          <View style={styles.sheetContainer}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Your account</Text>
+
+            <View style={styles.profileCard}>
+              <Text style={styles.profileName}>{accountInfo.fullName}</Text>
+              <Text style={styles.profileEmail}>{accountInfo.email}</Text>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleOpenLogoutConfirm}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Logout</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={closeAccountFlow}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                styles.buttonSpacing,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Sheet 2: Log out of ScanFusion? */}
+      <Modal
+        visible={logoutConfirmOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={handleStaySignedIn}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={styles.modalDismiss} onPress={handleStaySignedIn} />
+          <View style={styles.sheetContainer}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Log out of ScanFusion?</Text>
+            <Text style={styles.sheetSubtitle}>
+              Your learning progress will be here when you return.
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={loggingOut}
+              onPress={handleConfirmLogout}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.primaryButtonText}>
+                {loggingOut ? 'Logging out...' : 'Log out'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={loggingOut}
+              onPress={handleStaySignedIn}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                styles.buttonSpacing,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Stay signed in</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -233,78 +728,105 @@ export default function ConsultStudent() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F3F7FC',
+    backgroundColor: colors.background,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
-    paddingHorizontal: 18,
+    backgroundColor: colors.white,
+    paddingHorizontal: 19,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: colors.border,
   },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#0F172A',
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
   },
-  avatarBtn: {
+  brandMark: {
     width: 40,
     height: 40,
-    borderRadius: 20,
-    backgroundColor: '#EBF2FF',
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: 13,
+    backgroundColor: colors.navy,
+    marginRight: 12,
   },
-  avatarText: {
-    fontSize: 14,
+  brandCopy: {
+    flex: 1,
+  },
+  brandName: {
+    color: colors.text,
+    fontSize: 17,
+    fontWeight: '800',
+    lineHeight: 21,
+  },
+  brandRole: {
+    color: colors.secondary,
+    fontSize: 11,
     fontWeight: '700',
-    color: '#2563EB',
+    letterSpacing: 0.4,
+    marginTop: 2,
+  },
+  profileButton: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.lightBlue,
+    marginLeft: 12,
+  },
+  pressed: {
+    opacity: 0.78,
   },
   scroll: {
     flex: 1,
   },
   scrollContent: {
-    padding: 18,
-    paddingBottom: 28,
+    paddingHorizontal: 19,
+    paddingTop: 20,
+    paddingBottom: 26,
   },
   eyebrow: {
     fontSize: 12,
-    fontWeight: '700',
-    letterSpacing: 0.8,
-    color: '#2563EB',
-    marginBottom: 4,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+    color: colors.blue,
   },
   title: {
-    fontSize: 28,
+    fontSize: 32,
     fontWeight: '800',
-    color: '#0F172A',
-    lineHeight: 34,
-    marginBottom: 6,
+    color: colors.text,
+    lineHeight: 38,
+    marginTop: 5,
   },
   subtitle: {
-    fontSize: 15,
-    color: '#64748B',
-    marginBottom: 18,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.secondary,
+    marginTop: 4,
+    marginBottom: 15,
   },
   selectorCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
+    backgroundColor: colors.white,
+    borderRadius: 17,
+    paddingHorizontal: 13,
+    paddingVertical: 13,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 12,
-    marginBottom: 14,
+    borderColor: colors.border,
+    gap: 10,
+    marginBottom: 12,
   },
   selectorIconBox: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     borderRadius: 12,
-    backgroundColor: '#EBF2FF',
+    backgroundColor: colors.lightBlue,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -312,90 +834,94 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   instructorName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
-    marginBottom: 2,
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+    lineHeight: 20,
   },
   selectHint: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 0.6,
-    color: '#64748B',
+    letterSpacing: 0.4,
+    color: colors.secondary,
+    marginTop: 2,
   },
   walkInCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 16,
+    backgroundColor: colors.white,
+    borderRadius: 17,
+    paddingHorizontal: 15,
+    paddingVertical: 14,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 16,
+    borderColor: colors.border,
+    marginBottom: 14,
   },
   walkInTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#2563EB',
-    marginBottom: 6,
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.blue,
+    marginBottom: 4,
   },
   walkInDesc: {
-    fontSize: 15,
-    color: '#1E293B',
-    lineHeight: 22,
+    fontSize: 13,
+    color: colors.text,
+    lineHeight: 19,
   },
   toggleRow: {
     flexDirection: 'row',
     gap: 10,
-    marginBottom: 20,
+    marginBottom: 16,
   },
   toggleBtn: {
     flex: 1,
-    paddingVertical: 13,
-    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
   toggleActive: {
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.blue,
   },
   toggleInactive: {
-    backgroundColor: '#EBF2FF',
+    backgroundColor: colors.lightBlue,
   },
   toggleText: {
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: '700',
   },
   toggleTextActive: {
-    color: '#FFFFFF',
+    color: colors.white,
   },
   toggleTextInactive: {
-    color: '#2563EB',
+    color: colors.blue,
   },
   groupsWrap: {
-    gap: 18,
+    gap: 14,
   },
   dayBlock: {
-    gap: 10,
+    gap: 8,
   },
   dayLabel: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
-    color: '#0F172A',
+    color: colors.text,
   },
   slotCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
+    backgroundColor: colors.white,
+    borderRadius: 17,
+    paddingHorizontal: 13,
+    paddingVertical: 13,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    gap: 12,
+    borderColor: colors.border,
+    gap: 10,
   },
   clockBox: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
     borderRadius: 12,
-    backgroundColor: '#EBF2FF',
+    backgroundColor: colors.lightBlue,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -403,46 +929,196 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   slotTime: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
     marginBottom: 2,
   },
   slotAudience: {
-    fontSize: 13,
-    color: '#64748B',
+    fontSize: 12,
+    color: colors.secondary,
     marginBottom: 2,
   },
   slotNote: {
-    fontSize: 13,
-    color: '#64748B',
+    fontSize: 12,
+    lineHeight: 17,
+    color: colors.secondary,
   },
   calendarCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 24,
+    backgroundColor: colors.white,
+    borderRadius: 17,
+    paddingHorizontal: 15,
+    paddingVertical: 15,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    gap: 8,
+    borderColor: colors.border,
   },
-  calendarTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
+  calendarMonthTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: 10,
   },
-  calendarSub: {
-    fontSize: 14,
-    color: '#64748B',
+  weekdayRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
+  weekdayText: {
+    width: '14.28%',
     textAlign: 'center',
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.secondary,
+  },
+  weekRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  dayCell: {
+    width: '14.28%',
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  availableDayCell: {
+    backgroundColor: colors.lightBlue,
+  },
+  selectedDayCell: {
+    backgroundColor: colors.blue,
+  },
+  dayNumberText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  availableDayText: {
+    color: colors.blue,
+    fontWeight: '800',
+  },
+  selectedDayText: {
+    color: colors.white,
+    fontWeight: '800',
+  },
+  emptyDot: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#94A3B8',
+  },
+  calendarHint: {
+    fontSize: 12,
+    color: colors.secondary,
+    textAlign: 'center',
+    marginTop: 8,
+  },
+  dayDetailBox: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  dayDetailHeading: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: colors.text,
+    marginBottom: 4,
+  },
+  dayDetailSlot: {
+    gap: 2,
+  },
+  dayDetailTime: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.blue,
+  },
+  dayDetailMeta: {
+    fontSize: 12,
+    color: colors.secondary,
+    lineHeight: 17,
+  },
+  emptyAvailabilityCard: {
+    backgroundColor: colors.white,
+    borderRadius: 17,
+    paddingHorizontal: 18,
+    paddingVertical: 24,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+  },
+  emptyClockIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 13,
+    backgroundColor: colors.lightBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  emptyAvailabilityTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: colors.text,
+    textAlign: 'center',
+    marginBottom: 6,
+  },
+  emptyAvailabilityDesc: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.secondary,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  chooseInstructorBtn: {
+    alignSelf: 'stretch',
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: colors.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  chooseInstructorBtnText: {
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  instructorOptionList: {
+    marginTop: 12,
+    gap: 10,
+  },
+  instructorOptionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.white,
+    borderRadius: 17,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: 10,
+  },
+  instructorOptionName: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+    lineHeight: 20,
+  },
+  instructorOptionDept: {
+    fontSize: 12,
+    color: colors.secondary,
+    marginTop: 2,
+  },
+  cancelSpacing: {
+    marginTop: 12,
   },
   bottomBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.white,
     borderTopWidth: 1,
-    borderTopColor: '#E2E8F0',
+    borderTopColor: colors.border,
     paddingTop: 8,
     paddingBottom: 12,
   },
@@ -452,7 +1128,7 @@ const styles = StyleSheet.create({
     minWidth: 58,
   },
   activePill: {
-    backgroundColor: '#EBF2FF',
+    backgroundColor: colors.lightBlue,
     paddingHorizontal: 18,
     paddingVertical: 6,
     borderRadius: 16,
@@ -462,19 +1138,138 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: '#2563EB',
+    backgroundColor: colors.blue,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 2,
   },
   tabText: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#475569',
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.secondary,
   },
   activeTabText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: colors.blue,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: colors.overlay,
+    justifyContent: 'flex-end',
+  },
+  modalDismiss: {
+    flex: 1,
+  },
+  sheetContainer: {
+    backgroundColor: colors.white,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingHorizontal: 19,
+    paddingTop: 10,
+    paddingBottom: 22,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    alignSelf: 'center',
+    marginBottom: 14,
+  },
+  sheetTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    lineHeight: 24,
+    color: colors.text,
+  },
+  sheetSubtitle: {
+    marginTop: 4,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.secondary,
+  },
+  profileCard: {
+    marginTop: 12,
+    marginBottom: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 13,
+    borderRadius: 17,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  profileName: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  profileEmail: {
     fontSize: 12,
+    color: colors.secondary,
+    marginTop: 2,
+  },
+  primaryButton: {
+    alignSelf: 'stretch',
+    marginTop: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: colors.blue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  primaryButtonText: {
+    fontSize: 14,
     fontWeight: '700',
-    color: '#1D5CE5',
+    color: colors.white,
+  },
+  secondaryButton: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    backgroundColor: colors.lightBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttonSpacing: {
+    marginTop: 8,
+  },
+  secondaryButtonText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.blue,
+  },
+  signedOutCard: {
+    paddingHorizontal: 15,
+    paddingVertical: 18,
+    borderRadius: 17,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+  },
+  checkCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: colors.softGreenBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  signedOutTitle: {
+    marginTop: 12,
+    fontSize: 19,
+    fontWeight: '800',
+    color: colors.text,
+  },
+  signedOutText: {
+    marginTop: 4,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.secondary,
+    textAlign: 'center',
   },
 });

@@ -28,7 +28,21 @@ const getDashboardRoute = (user) => {
   if (role === 'instructor') {
     return '/instructor/dashboard';
   }
-  return '/superadmin/saDashboard';
+  if (role === 'superadmin') {
+    return '/superadmin/saDashboard';
+  }
+  return null;
+};
+
+const getUnrecognizedRoleMessage = (user) => {
+  const role = user?.role;
+  const roleLabel =
+    typeof role === 'string' || typeof role === 'number'
+      ? String(role)
+      : role == null
+        ? 'missing'
+        : 'not a text value';
+  return `Account role "${roleLabel}" is not recognized.`;
 };
 
 export default function LoginScreen() {
@@ -45,11 +59,17 @@ export default function LoginScreen() {
         throw new Error('The login response did not include a session.');
       }
 
+      const dashboardRoute = getDashboardRoute(user);
+      if (!dashboardRoute) {
+        setFeedback(getUnrecognizedRoleMessage(user));
+        return;
+      }
+
       await AsyncStorage.setItem('token', token);
       await AsyncStorage.setItem('user', JSON.stringify(user));
 
       setFeedback('');
-      router.replace(getDashboardRoute(user));
+      router.replace(dashboardRoute);
     } catch (error) {
       console.error('Error saving session:', error);
       setFeedback('Login success, pero may error sa pag-save ng session.');
@@ -85,7 +105,10 @@ export default function LoginScreen() {
           } catch (error) {
             console.error('Error reading saved user:', error);
           }
-          router.replace(getDashboardRoute(user));
+          const dashboardRoute = getDashboardRoute(user);
+          if (dashboardRoute) {
+            router.replace(dashboardRoute);
+          }
         }
       } catch (error) {
         console.error('Error checking token:', error);

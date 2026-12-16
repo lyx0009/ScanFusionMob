@@ -1,4 +1,3 @@
-import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
@@ -197,6 +196,7 @@ export async function readDocumentText(asset) {
 
 /** Open the system file picker limited to CSV files. */
 export async function pickCsvFile() {
+  const DocumentPicker = await import('expo-document-picker');
   const result = await DocumentPicker.getDocumentAsync({
     type: ['text/csv', 'text/comma-separated-values', 'application/csv', 'text/plain'],
     copyToCacheDirectory: true,
