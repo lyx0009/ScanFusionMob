@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { FontAwesome } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { router } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
@@ -16,8 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { googleLoginAPI, loginAPI } from './../../api/Login/login';
-import { signInWithGoogle } from './../../helpers/googleSignIn';
+import { loginAPI } from './../../api/Login/login';
 
 const getDashboardRoute = (user) => {
   const role = typeof user?.role === 'string' ? user.role.trim().toLowerCase() : '';
@@ -27,6 +25,9 @@ const getDashboardRoute = (user) => {
   if (role === 'program_chair') {
     return '/programchair/dashboard';
   }
+  if (role === 'instructor') {
+    return '/instructor/dashboard';
+  }
   return '/superadmin/saDashboard';
 };
 
@@ -34,7 +35,6 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [feedback, setFeedback] = useState('');
-  const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
 
   const completeLogin = async (response) => {
     try {
@@ -69,22 +69,7 @@ export default function LoginScreen() {
     },
   });
 
-  const { mutateAsync: googleLoginFunction, isPending: isGoogleLoginPending } =
-    useMutation({
-      mutationKey: ['google-login-api'],
-      mutationFn: (idToken) => googleLoginAPI(idToken),
-      onSuccess: completeLogin,
-      onError: (error) => {
-        const message =
-          error?.response?.data?.message ||
-          error?.message ||
-          'Google sign-in failed.';
-        setFeedback(message);
-      },
-    });
-
-  const isPending =
-    isPasswordPending || isGoogleLoginPending || isGoogleSigningIn;
+  const isPending = isPasswordPending;
 
   useEffect(() => {
     let isMounted = true;
@@ -127,29 +112,6 @@ export default function LoginScreen() {
       await loginFunction({ email: trimmedEmail, password });
     } catch {
       // Handled by onError
-    }
-  };
-
-  const handleGoogleSignInPress = async () => {
-    setFeedback('');
-    setIsGoogleSigningIn(true);
-
-    try {
-      const idToken = await signInWithGoogle();
-      if (!idToken) {
-        setFeedback('Google sign-in was cancelled.');
-        return;
-      }
-
-      await googleLoginFunction(idToken);
-    } catch (error) {
-      const message =
-        error?.response?.data?.message ||
-        error?.message ||
-        'Could not complete Google sign-in.';
-      setFeedback(message);
-    } finally {
-      setIsGoogleSigningIn(false);
     }
   };
 
@@ -201,25 +163,6 @@ export default function LoginScreen() {
                 onSubmitEditing={handleSignInPress}
               />
             </View>
-
-            <View style={styles.separator}>
-              <View style={styles.separatorLine} />
-              <Text style={styles.separatorText}>or</Text>
-              <View style={styles.separatorLine} />
-            </View>
-
-            <Pressable
-              accessibilityRole="button"
-              disabled={isPending}
-              onPress={handleGoogleSignInPress}
-              style={({ pressed }) => [
-                styles.googleButton,
-                (pressed || isPending) && styles.buttonPressed,
-              ]}
-            >
-              <FontAwesome name="google" size={17} color="#4285F4" />
-              <Text style={styles.googleButtonText}>Sign in with Google Account</Text>
-            </Pressable>
 
             <Pressable
               accessibilityRole="button"
@@ -299,37 +242,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     color: '#1E2A44',
     fontSize: 13,
-  },
-  separator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 1,
-    marginBottom: 13,
-  },
-  separatorLine: {
-    height: 1,
-    flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.42)',
-  },
-  separatorText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-  },
-  googleButton: {
-    minHeight: 44,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-    paddingHorizontal: 10,
-  },
-  googleButtonText: {
-    color: '#263248',
-    fontSize: 12,
-    fontWeight: '500',
   },
   signInButton: {
     minHeight: 44,
