@@ -14,7 +14,12 @@ import {
   View,
 } from 'react-native';
 import { logoutAPI } from '../../../api/Login/login';
-import axiosInstance from '../../../helpers/axiosInstance';
+import {
+  getAllPcStudentsAPI,
+  getAllPcSubjectsAPI,
+  getMeAPI,
+  getSettingsAPI,
+} from '../../../api/ProgramChair/programchair_api';
 
 const colors = {
   background: '#F1F4F9',
@@ -29,8 +34,8 @@ const colors = {
 const defaultSummary = {
   departmentName: 'Information Technology',
   semesterLabel: '1st semester · AY 2026–2027',
-  activeStudents: 248,
-  subjectsCount: 12,
+  activeStudents: '—',
+  subjectsCount: '—',
 };
 
 const workspaceItems = [
@@ -61,42 +66,13 @@ const navigationItems = [
   { label: 'Archive', icon: 'archive-outline', route: '/programchair/PcArchive' },
 ];
 
-function normalizeDashboardPayload(payload) {
-  const data = payload?.data ?? payload ?? {};
-  const dept = data?.department && typeof data.department === 'object' ? data.department : {};
-
-  const activeStudents =
-    data?.active_students_count ??
-    data?.activeStudents ??
-    data?.students_count ??
-    dept?.students_count ??
-    defaultSummary.activeStudents;
-
-  const subjectsCount =
-    data?.subjects_count ??
-    data?.subjectsCount ??
-    dept?.subjects_count ??
-    defaultSummary.subjectsCount;
-
-  const departmentName =
-    (typeof data?.department === 'string' ? data.department : null) ??
-    dept?.name ??
-    dept?.department_name ??
-    data?.department_name ??
-    defaultSummary.departmentName;
-
-  const semesterLabel =
-    data?.semester_label ??
-    data?.semesterLabel ??
-    data?.academic_term ??
-    defaultSummary.semesterLabel;
-
-  return {
-    departmentName,
-    semesterLabel,
-    activeStudents: String(activeStudents),
-    subjectsCount: String(subjectsCount),
-  };
+function formatTermLabel(semester, schoolYear) {
+  const sem = String(semester ?? '').trim().toLowerCase();
+  const sy = String(schoolYear ?? '').trim().replace(/[-–—]/g, '–');
+  const semLabel =
+    sem === '2nd semester' ? '2nd semester' : sem === 'summer' ? 'summer' : sem ? '1st semester' : '';
+  if (!semLabel && !sy) return defaultSummary.semesterLabel;
+  return [semLabel, sy ? `AY ${sy}` : ''].filter(Boolean).join(' · ');
 }
 
 function MetricCard({ value, label, loading }) {
@@ -178,8 +154,41 @@ export default function ProgramChairDashboard() {
     setErrorMessage('');
 
     try {
-      const response = await axiosInstance.get('/programchair/dashboard');
-      setSummary(normalizeDashboardPayload(response.data));
+      const [me, settings] = await Promise.all([
+        getMeAPI().catch(() => null),
+        getSettingsAPI().catch(() => ({})),
+      ]);
+      const [students, subjects] = await Promise.all([
+        getAllPcStudentsAPI().catch(() => null),
+        getAllPcSubjectsAPI().catch(() => null),
+      ]);
+
+      const department =
+        me?.department && typeof me.department === 'object' ? me.department : {};
+      const departmentName =
+        department.department_name ??
+        department.name ??
+        me?.department_name ??
+        (typeof me?.department === 'string' ? me.department : null) ??
+        defaultSummary.departmentName;
+
+      const activeStudents = Array.isArray(students)
+        ? students.filter((student) => student.status === 'Active').length
+        : defaultSummary.activeStudents;
+      const subjectsCount = Array.isArray(subjects) ? subjects.length : defaultSummary.subjectsCount;
+
+      setSummary({
+        departmentName,
+        semesterLabel: formatTermLabel(settings?.defaultSemester, settings?.defaultSchoolYear),
+        activeStudents: String(activeStudents),
+        subjectsCount: String(subjectsCount),
+      });
+
+      if (students === null && subjects === null) {
+        setErrorMessage(
+          'Could not load department data. Pull down to refresh, or check your connection.',
+        );
+      }
     } catch (error) {
       const serverMessage =
         error?.response?.data?.message ||
@@ -193,8 +202,60 @@ export default function ProgramChairDashboard() {
   }, []);
 
   useEffect(() => {
-    loadDashboard(false);
-  }, [loadDashboard]);
+    let active = true;
+    (async () => {
+      try {
+        const [me, settings] = await Promise.all([
+          getMeAPI().catch(() => null),
+          getSettingsAPI().catch(() => ({})),
+        ]);
+        const [students, subjects] = await Promise.all([
+          getAllPcStudentsAPI().catch(() => null),
+          getAllPcSubjectsAPI().catch(() => null),
+        ]);
+        if (!active) return;
+
+        const department =
+          me?.department && typeof me.department === 'object' ? me.department : {};
+        const departmentName =
+          department.department_name ??
+          department.name ??
+          me?.department_name ??
+          (typeof me?.department === 'string' ? me.department : null) ??
+          defaultSummary.departmentName;
+        const activeStudents = Array.isArray(students)
+          ? students.filter((student) => student.status === 'Active').length
+          : defaultSummary.activeStudents;
+        const subjectsCount = Array.isArray(subjects)
+          ? subjects.length
+          : defaultSummary.subjectsCount;
+
+        setSummary({
+          departmentName,
+          semesterLabel: formatTermLabel(settings?.defaultSemester, settings?.defaultSchoolYear),
+          activeStudents: String(activeStudents),
+          subjectsCount: String(subjectsCount),
+        });
+        if (students === null && subjects === null) {
+          setErrorMessage(
+            'Could not load department data. Pull down to refresh, or check your connection.',
+          );
+        }
+      } catch (error) {
+        if (!active) return;
+        setErrorMessage(
+          error?.response?.data?.message ||
+            error?.message ||
+            'Could not sync department metrics from the server.',
+        );
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSignOut = async () => {
     setLoggingOut(true);
@@ -248,7 +309,7 @@ export default function ProgramChairDashboard() {
 
           {errorMessage ? (
             <View style={styles.noticeBanner}>
-              <Text style={styles.noticeText}>Showing cached summary: {errorMessage}</Text>
+              <Text style={styles.noticeText}>{errorMessage}</Text>
             </View>
           ) : null}
 
