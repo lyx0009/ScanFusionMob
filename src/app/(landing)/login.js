@@ -69,6 +69,21 @@ const persistSession = async (response) => {
   if (!token || !user) {
     throw new Error('The sign-in response did not include a session.');
   }
+  if (role === 'superadmin') {
+    return '/superadmin/saDashboard';
+  }
+  return null;
+};
+
+const getUnrecognizedRoleMessage = (user) => {
+  const role = user?.role;
+  const roleLabel =
+    typeof role === 'string' || typeof role === 'number'
+      ? String(role)
+      : role == null
+        ? 'missing'
+        : 'not a text value';
+  return `Account role "${roleLabel}" is not recognized.`;
 
   await AsyncStorage.setItem('token', token);
   await AsyncStorage.setItem('user', JSON.stringify(user));
@@ -83,9 +98,25 @@ export default function LoginScreen() {
 
   const completeLogin = async (response) => {
     try {
+      const token = response?.token ?? response?.data?.token;
+      const user = response?.user ?? response?.data?.user;
+
+      if (!token || !user) {
+        throw new Error('The login response did not include a session.');
+      }
+
+      const dashboardRoute = getDashboardRoute(user);
+      if (!dashboardRoute) {
+        setFeedback(getUnrecognizedRoleMessage(user));
+        return;
+      }
+
+      await AsyncStorage.setItem('token', token);
+      await AsyncStorage.setItem('user', JSON.stringify(user));
+
       const user = await persistSession(response);
       setFeedback('');
-      router.replace(getDashboardRoute(user));
+      router.replace(dashboardRoute);
     } catch (error) {
       console.error('Error saving session:', error);
       setFeedback(error?.message || 'Signed in, but the session could not be saved.');
@@ -115,7 +146,10 @@ export default function LoginScreen() {
           } catch (error) {
             console.error('Error reading saved user:', error);
           }
-          router.replace(getDashboardRoute(user));
+          const dashboardRoute = getDashboardRoute(user);
+          if (dashboardRoute) {
+            router.replace(dashboardRoute);
+          }
         }
       } catch (error) {
         console.error('Error checking token:', error);
