@@ -69,10 +69,10 @@ const persistSession = async (response) => {
   if (!token || !user) {
     throw new Error('The sign-in response did not include a session.');
   }
-  if (role === 'superadmin') {
-    return '/superadmin/saDashboard';
-  }
-  return null;
+
+  await AsyncStorage.setItem('token', token);
+  await AsyncStorage.setItem('user', JSON.stringify(user));
+  return user;
 };
 
 const getUnrecognizedRoleMessage = (user) => {
@@ -84,10 +84,6 @@ const getUnrecognizedRoleMessage = (user) => {
         ? 'missing'
         : 'not a text value';
   return `Account role "${roleLabel}" is not recognized.`;
-
-  await AsyncStorage.setItem('token', token);
-  await AsyncStorage.setItem('user', JSON.stringify(user));
-  return user;
 };
 
 export default function LoginScreen() {
@@ -98,23 +94,12 @@ export default function LoginScreen() {
 
   const completeLogin = async (response) => {
     try {
-      const token = response?.token ?? response?.data?.token;
-      const user = response?.user ?? response?.data?.user;
-
-      if (!token || !user) {
-        throw new Error('The login response did not include a session.');
-      }
-
+      const user = await persistSession(response);
       const dashboardRoute = getDashboardRoute(user);
       if (!dashboardRoute) {
         setFeedback(getUnrecognizedRoleMessage(user));
         return;
       }
-
-      await AsyncStorage.setItem('token', token);
-      await AsyncStorage.setItem('user', JSON.stringify(user));
-
-      const user = await persistSession(response);
       setFeedback('');
       router.replace(dashboardRoute);
     } catch (error) {
