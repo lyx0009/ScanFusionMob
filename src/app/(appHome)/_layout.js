@@ -3,6 +3,7 @@
 export default function AppHomeLayout() {
   return (
     <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+      <Stack.Screen name="instructor" />
       <Stack.Screen name="programchair/ProgramChairDashboard" />
       <Stack.Screen name="programchair/PcArchive" />
       <Stack.Screen name="programchair/PcSubjects" />

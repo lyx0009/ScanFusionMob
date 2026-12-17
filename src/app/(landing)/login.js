@@ -22,7 +22,7 @@ import { signInWithGoogle } from './../../helpers/googleSignIn';
 const ROLE_ROUTES = {
   student: '/students/dashboard_student',
   program_chair: '/programchair/ProgramChairDashboard',
-  instructor: '/instructor/dashboard',
+  instructor: '/instructor/instructorDashboard',
   superadmin: '/superadmin/saDashboard',
   admin: '/superadmin/saDashboard',
   super_admin: '/superadmin/saDashboard',

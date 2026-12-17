@@ -11,6 +11,7 @@
       "supportsTablet": true
     },
     "android": {
+      "package": "com.scanfusion.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -24,7 +25,8 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      "expo-sharing"
+      "expo-sharing",
+      "expo-font"
     ],
     "extra": {
       "router": {
@@ -33,7 +35,7 @@
         }
       },
       "eas": {
-        "projectId": "f33aaeb2-bc16-48bb-a8da-78353428ec3a"
+        "projectId": "29ad02ab-4fb5-4220-8717-d4b5efd36490"
       }
     }
   }
