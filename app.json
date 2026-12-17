@@ -26,7 +26,22 @@
       "expo-router",
       "expo-status-bar",
       "expo-sharing",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow ScanFusion to access your camera",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow ScanFusion to access photos to scan QR codes.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "extra": {
       "router": {

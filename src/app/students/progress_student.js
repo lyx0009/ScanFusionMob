@@ -2,7 +2,7 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import axiosInstance from '../../helpers/axiosInstance';
 
 const colors = {
   navy: '#1C3A60',
@@ -30,37 +31,9 @@ const colors = {
   overlay: 'rgba(15, 23, 42, 0.42)',
 };
 
-const PROGRESS_SUMMARY = {
-  completedCount: 8,
-  viewedCount: 12,
-  subjectsCount: 3,
-  progressPercent: 67,
-};
-
 const QUESTION_TYPES = ['Multiple Choice', 'True/False', 'Identification'];
 const DIFFICULTIES = ['Medium', 'Easy', 'Hard'];
 const QUESTION_COUNTS = [5, 10, 15, 20];
-
-const RECENT_QUIZ_HISTORY = [
-  {
-    id: 'qh-1',
-    scoreLabel: '80%  ·  4 of 5 correct',
-    meta: 'Multiple Choice · Medium · Dec 5',
-    icon: 'checkmark',
-  },
-  {
-    id: 'qh-2',
-    scoreLabel: '40%  ·  2 of 5 correct',
-    meta: 'True/False · Easy · Dec 2',
-    icon: 'radio-button-on-outline',
-  },
-  {
-    id: 'qh-3',
-    scoreLabel: '80%  ·  8 of 10 correct',
-    meta: 'Multiple Choice · Medium · Nov 30',
-    icon: 'checkmark',
-  },
-];
 
 const CONFIDENCE_INTERVAL_QUESTIONS = [
   {
@@ -261,82 +234,227 @@ function buildQuestionsForTopic(topic) {
   ];
 }
 
-const TOPIC_HISTORY = [
-  {
-    id: 'h-1',
-    title: 'Interpreting confidence intervals',
-    meta: 'Applied Statistics · Week 4',
-    courseCode: 'STAT 204',
-    weekLabel: 'WEEK 4',
-    subjectTitle: 'Applied Statistics for Health and Social Sciences',
-    badgeText: 'Viewed · 80%',
-    badgeBg: colors.lightBlue,
-    badgeColor: colors.blue,
-    statusPillText: 'Viewed',
-    statusPillBg: colors.lightBlue,
-    statusPillColor: colors.blue,
-    latestQuizScore: '80%',
-    showQuizSection: true,
-    icon: 'time-outline',
+function readNumber(value, label, allowNull = false) {
+  if (allowNull && (value === null || value === undefined || value === '')) {
+    return null;
+  }
+  const num = Number(value);
+  if (!Number.isFinite(num)) {
+    throw new Error(`The progress response has an invalid ${label}.`);
+  }
+  return num;
+}
+
+function formatShortDate(value) {
+  if (!value) return '';
+  const date = new Date(String(value).replace(' ', 'T'));
+  if (Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+function normalizeHistoryItem(item, index) {
+  const rawStatus = String(item?.status || '').toLowerCase();
+  const isCompleted = rawStatus === 'completed' || Boolean(item?.completed);
+  const rawScore = item?.latest_quiz_score ?? item?.quiz_score ?? item?.score;
+  const numericScore =
+    rawScore == null || rawScore === '' ? null : Number(rawScore);
+  const hasScore = numericScore != null && Number.isFinite(numericScore);
+
+  const statusLabel =
+    item?.status_label ||
+    item?.statusPillText ||
+    (isCompleted ? 'Completed' : item?.status ? String(item.status) : 'Viewed');
+
+  const badgeText =
+    item?.badgeText ||
+    item?.badge_text ||
+    (hasScore ? `${statusLabel} · ${numericScore}%` : statusLabel);
+
+  const useAmber = !isCompleted && hasScore && numericScore < 70;
+  const badgeBg =
+    item?.badgeBg ||
+    (isCompleted
+      ? colors.softGreenBg
+      : useAmber
+        ? colors.amberBg
+        : colors.lightBlue);
+  const badgeColor =
+    item?.badgeColor ||
+    (isCompleted
+      ? colors.green
+      : useAmber
+        ? colors.amberText
+        : colors.blue);
+
+  const subjectTitle =
+    item?.subject_title || item?.subjectTitle || item?.subject_name || '';
+  const weekNum = item?.week_number ?? item?.weekNumber ?? null;
+  const weekLabel =
+    item?.weekLabel ||
+    item?.week_label ||
+    (weekNum != null ? `WEEK ${weekNum}` : '');
+
+  const meta =
+    item?.meta ||
+    [
+      subjectTitle,
+      weekNum != null ? `Week ${weekNum}` : null,
+      formatShortDate(item?.updated_at),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+  return {
+    ...item,
+    id: String(item?.id ?? item?.topic_id ?? `hist-${index + 1}`),
+    title: item?.topic_title || item?.title || 'Untitled topic',
+    meta: meta || statusLabel,
+    courseCode: item?.course_code || item?.courseCode || subjectTitle || 'TOPIC',
+    weekLabel,
+    subjectTitle: subjectTitle || 'Enrolled Subject',
+    badgeText,
+    badgeBg,
+    badgeColor,
+    statusPillText: statusLabel,
+    statusPillBg: isCompleted ? colors.softGreenBg : colors.lightBlue,
+    statusPillColor: isCompleted ? colors.green : colors.blue,
+    latestQuizScore: hasScore ? `${numericScore}%` : '—',
+    showQuizSection:
+      typeof item?.showQuizSection === 'boolean'
+        ? item.showQuizSection
+        : !isCompleted,
+    icon:
+      item?.icon ||
+      (isCompleted
+        ? 'checkmark'
+        : useAmber
+          ? 'radio-button-on-outline'
+          : 'time-outline'),
     summary:
-      'A confidence interval expresses the precision of an estimate. Use this lesson to practice writing an interpretation in context.',
-    objectives: [
-      'Interpret interval endpoints in context.',
-      'Distinguish confidence level from probability.',
-    ],
+      item?.summary ||
+      item?.instructor_summary ||
+      'Review the lesson materials and practice items for this topic.',
+    objectives: Array.isArray(item?.objectives) ? item.objectives : [],
     instructions:
-      'Read the guide, then try the worked examples before starting the quiz.',
-    keyConcepts: 'Point estimate · Margin of error · Confidence level',
-    questions: CONFIDENCE_INTERVAL_QUESTIONS,
-  },
-  {
-    id: 'h-2',
-    title: 'Sampling distributions',
-    meta: 'Applied Statistics · Week 4',
-    courseCode: 'STAT 204',
-    weekLabel: 'WEEK 4',
-    subjectTitle: 'Applied Statistics for Health and Social Sciences',
-    badgeText: 'Viewed · 54%',
-    badgeBg: colors.amberBg,
-    badgeColor: colors.amberText,
-    statusPillText: 'Viewed',
-    statusPillBg: colors.lightBlue,
-    statusPillColor: colors.blue,
-    latestQuizScore: '54%',
-    showQuizSection: true,
-    icon: 'radio-button-on-outline',
-    summary:
-      'Explore how sample statistics vary across repeated random samples drawn from the same population.',
-    objectives: [
-      'Describe the shape, center, and spread of a sampling distribution.',
-      'Identify how sample size affects variability.',
-    ],
-    instructions:
-      'Review the sampling notes and complete the practice items before taking the quiz.',
-    keyConcepts: 'Sampling distribution · Sample mean · Variability',
-  },
-  {
-    id: 'h-3',
-    title: 'Reading a research abstract',
-    meta: 'Research Methods · Week 3',
-    courseCode: 'RES 210',
-    weekLabel: 'WEEK 3',
-    subjectTitle: 'Research Methods and Academic Writing',
-    badgeText: 'Completed · 80%',
-    badgeBg: colors.softGreenBg,
-    badgeColor: colors.green,
-    statusPillText: 'Completed',
-    statusPillBg: colors.softGreenBg,
-    statusPillColor: colors.green,
-    latestQuizScore: '80%',
-    showQuizSection: false,
-    icon: 'checkmark',
-    summary:
-      'Identify the research question, study methods, and key result in a scholarly abstract.',
-  },
-];
+      item?.instructions ||
+      item?.study_instructions ||
+      'Review the topic notes and complete the practice quiz.',
+    keyConcepts:
+      item?.keyConcepts ||
+      item?.key_concepts ||
+      'Core lesson concepts and definitions',
+    questions: Array.isArray(item?.questions) ? item.questions : undefined,
+  };
+}
+
+function normalizeQuizHistoryItem(attempt, index) {
+  const score = readNumber(
+    attempt?.score_percent ?? attempt?.score ?? 0,
+    'quiz score',
+  );
+  const correctCount =
+    attempt?.correct_count ?? attempt?.correctCount ?? null;
+  const totalCount = attempt?.total_count ?? attempt?.totalCount ?? null;
+  const scoreLabel =
+    attempt?.scoreLabel ||
+    (correctCount != null && totalCount != null
+      ? `${score}%  ·  ${correctCount} of ${totalCount} correct`
+      : `${score}% quiz score`);
+
+  const meta =
+    attempt?.meta ||
+    [
+      attempt?.question_type || attempt?.questionType,
+      attempt?.difficulty,
+      formatShortDate(attempt?.created_at || attempt?.updated_at),
+    ]
+      .filter(Boolean)
+      .join(' · ');
+
+  return {
+    id: String(attempt?.id ?? `qh-${index + 1}`),
+    scoreLabel,
+    meta: meta || 'Quiz attempt',
+    icon: score >= 70 ? 'checkmark' : 'radio-button-on-outline',
+  };
+}
+
+function normalizeProgressPayload(payload) {
+  const data = payload?.data ?? payload;
+  if (!data || typeof data !== 'object') {
+    throw new Error('The student progress response is missing its data.');
+  }
+
+  const rawSummary = data.summary ?? data.stats ?? data;
+  const completedCount = readNumber(
+    rawSummary.completed_count ?? rawSummary.total_completed ?? 0,
+    'completed topic count',
+  );
+  const viewedCount = readNumber(
+    rawSummary.viewed_count ?? rawSummary.total_viewed ?? 0,
+    'viewed topic count',
+  );
+  const subjectsCount = readNumber(
+    rawSummary.subjects_count ?? rawSummary.enrolled_subjects ?? 0,
+    'enrolled subject count',
+  );
+
+  const computedPercent =
+    viewedCount > 0 ? Math.round((completedCount / viewedCount) * 100) : 0;
+  const progressPercent =
+    rawSummary.progress_percent != null
+      ? readNumber(rawSummary.progress_percent, 'progress percentage')
+      : computedPercent;
+
+  const rawHistory = Array.isArray(data.history)
+    ? data.history
+    : Array.isArray(data.topics)
+      ? data.topics
+      : Array.isArray(data.recent_activity)
+        ? data.recent_activity
+        : [];
+
+  const rawQuizHistory = Array.isArray(data.quiz_history)
+    ? data.quiz_history
+    : Array.isArray(data.recent_quiz_history)
+      ? data.recent_quiz_history
+      : Array.isArray(data.attempts)
+        ? data.attempts
+        : [];
+
+  return {
+    summary: {
+      completedCount,
+      viewedCount,
+      subjectsCount,
+      progressPercent: Math.max(0, Math.min(100, progressPercent)),
+    },
+    topicHistory: rawHistory.map(normalizeHistoryItem),
+    quizHistory: rawQuizHistory.map(normalizeQuizHistoryItem),
+  };
+}
+
+async function requestStudentProgress() {
+  const response = await axiosInstance.get('/student/progress');
+  return normalizeProgressPayload(response.data);
+}
+
+function getProgressErrorMessage(error) {
+  return (
+    error?.response?.data?.message ||
+    error?.message ||
+    'Could not load your progress. Check your connection and try again.'
+  );
+}
 
 export default function ProgressStudent() {
+  const [progressData, setProgressData] = useState(null);
+  const [progressLoading, setProgressLoading] = useState(true);
+  const [progressError, setProgressError] = useState('');
+
   const [selectedTopic, setSelectedTopic] = useState(null);
 
   // Quiz state: 'setup' | 'taking' | 'results' | null
@@ -351,14 +469,51 @@ export default function ProgressStudent() {
   const [submittedAttempt, setSubmittedAttempt] = useState(null);
 
   const [accountInfo, setAccountInfo] = useState({
-    fullName: 'Isabella Marie Del Rosario-Mendoza',
-    email: 'isabella.mendoza@northbridge.edu',
+    fullName: 'Student User',
+    email: 'student@scanfusion.edu',
   });
 
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
+
+  const loadProgress = useCallback(async () => {
+    try {
+      const data = await requestStudentProgress();
+      setProgressData(data);
+      setProgressError('');
+    } catch (error) {
+      console.error('Could not load student progress:', error);
+      setProgressError(getProgressErrorMessage(error));
+    } finally {
+      setProgressLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    requestStudentProgress()
+      .then((data) => {
+        if (isMounted) {
+          setProgressData(data);
+          setProgressError('');
+        }
+      })
+      .catch((error) => {
+        if (!isMounted) return;
+        console.error('Could not load student progress:', error);
+        setProgressError(getProgressErrorMessage(error));
+      })
+      .finally(() => {
+        if (isMounted) setProgressLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -402,6 +557,16 @@ export default function ProgressStudent() {
       isMounted = false;
     };
   }, []);
+
+  const progressSummary = progressData?.summary ?? {
+    completedCount: 0,
+    viewedCount: 0,
+    subjectsCount: 0,
+    progressPercent: 0,
+  };
+
+  const topicHistory = progressData?.topicHistory ?? [];
+  const recentQuizHistory = progressData?.quizHistory ?? [];
 
   const currentQuestion = quizQuestions[currentQuestionIdx] || null;
   const totalQuizQuestions = quizQuestions.length || questionCount;
@@ -536,7 +701,7 @@ export default function ProgressStudent() {
   if (signedOut) {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-        <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
+        <StatusBar style="dark" />
 
         <View style={styles.header}>
           <View style={styles.headerLeft}>
@@ -752,7 +917,7 @@ export default function ProgressStudent() {
           <Text style={styles.topicKicker}>AI QUIZ / CONFIGURE</Text>
           <Text style={styles.topicHeroTitle}>Build your quiz</Text>
           <Text style={styles.topicSubjectSubtitle}>
-            {selectedTopic?.title || 'Interpreting confidence intervals'}
+            {selectedTopic?.title || 'Topic quiz'}
           </Text>
 
           <View style={styles.materialsBannerCard}>
@@ -853,8 +1018,8 @@ export default function ProgressStudent() {
             </View>
 
             <Text style={styles.setupHelperNote}>
-              Try the five-question Multiple Choice demo or preview the other
-              formats. Longer lengths show the setup selection only.
+              Choose your preferred question format, difficulty, and length
+              before generating practice items.
             </Text>
 
             <TouchableOpacity
@@ -869,7 +1034,7 @@ export default function ProgressStudent() {
 
           <Text style={styles.sectionTitle}>Recent quiz history</Text>
           <View style={styles.historyList}>
-            {RECENT_QUIZ_HISTORY.map((item) => (
+            {recentQuizHistory.map((item) => (
               <TouchableOpacity
                 key={item.id}
                 style={styles.historyCard}
@@ -888,6 +1053,9 @@ export default function ProgressStudent() {
                 <Ionicons name="chevron-forward" size={18} color={colors.blue} />
               </TouchableOpacity>
             ))}
+            {!recentQuizHistory.length ? (
+              <Text style={styles.emptyText}>No quiz history yet.</Text>
+            ) : null}
           </View>
         </ScrollView>
       );
@@ -905,10 +1073,10 @@ export default function ProgressStudent() {
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.topicKicker}>
-            {selectedTopic?.courseCode || 'STAT 204'} / PRACTICE
+            {selectedTopic?.courseCode || 'TOPIC'} / PRACTICE
           </Text>
           <Text style={styles.topicHeroTitle}>
-            {selectedTopic?.title || 'Interpreting confidence intervals'}
+            {selectedTopic?.title || 'Topic practice'}
           </Text>
           <Text style={styles.quizFormatSubtitle}>
             {questionType}  ·  {difficulty}
@@ -1123,7 +1291,9 @@ export default function ProgressStudent() {
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.topicKicker}>
-            {selectedTopic.courseCode} / {selectedTopic.weekLabel}
+            {selectedTopic.weekLabel
+              ? `${selectedTopic.courseCode} / ${selectedTopic.weekLabel}`
+              : selectedTopic.courseCode}
           </Text>
           <Text style={styles.topicHeroTitle}>{selectedTopic.title}</Text>
           <Text style={styles.topicSubjectSubtitle}>
@@ -1196,15 +1366,19 @@ export default function ProgressStudent() {
                 <Text style={styles.overviewLabel}>Instructor summary</Text>
                 <Text style={styles.overviewBody}>{selectedTopic.summary}</Text>
 
-                <Text style={styles.overviewLabel}>Learning objectives</Text>
-                {(selectedTopic.objectives || []).map((obj, idx) => (
-                  <Text
-                    key={`${selectedTopic.id}-obj-${idx}`}
-                    style={styles.bulletItem}
-                  >
-                    •  {obj}
-                  </Text>
-                ))}
+                {selectedTopic.objectives?.length ? (
+                  <>
+                    <Text style={styles.overviewLabel}>Learning objectives</Text>
+                    {selectedTopic.objectives.map((obj, idx) => (
+                      <Text
+                        key={`${selectedTopic.id}-obj-${idx}`}
+                        style={styles.bulletItem}
+                      >
+                        •  {obj}
+                      </Text>
+                    ))}
+                  </>
+                ) : null}
 
                 <Text style={styles.overviewLabel}>Study instructions</Text>
                 <Text style={styles.overviewBody}>
@@ -1242,19 +1416,39 @@ export default function ProgressStudent() {
           Keep track of the topics you&apos;ve explored and completed.
         </Text>
 
+        {progressError ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>{progressError}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setProgressLoading(true);
+                setProgressError('');
+                loadProgress();
+              }}
+              style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.retryBtnText}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         <View style={styles.summaryCard}>
           <Text style={styles.summaryTitle}>
-            {PROGRESS_SUMMARY.completedCount} topics completed
+            {progressLoading && !progressData
+              ? 'Loading progress…'
+              : `${progressSummary.completedCount} topics completed`}
           </Text>
           <Text style={styles.summarySub}>
-            {PROGRESS_SUMMARY.viewedCount} topics viewed across{' '}
-            {PROGRESS_SUMMARY.subjectsCount} enrolled subjects
+            {progressLoading && !progressData
+              ? 'Fetching your study milestones and topic history.'
+              : `${progressSummary.viewedCount} topics viewed across ${progressSummary.subjectsCount} enrolled subjects`}
           </Text>
           <View style={styles.progressTrack}>
             <View
               style={[
                 styles.progressFill,
-                { width: `${PROGRESS_SUMMARY.progressPercent}%` },
+                { width: `${progressSummary.progressPercent}%` },
               ]}
             />
           </View>
@@ -1263,7 +1457,7 @@ export default function ProgressStudent() {
         <Text style={styles.sectionTitle}>Topic history</Text>
 
         <View style={styles.historyList}>
-          {TOPIC_HISTORY.map((item) => (
+          {topicHistory.map((item) => (
             <TouchableOpacity
               key={item.id}
               style={styles.historyCard}
@@ -1287,6 +1481,11 @@ export default function ProgressStudent() {
               <Ionicons name="chevron-forward" size={18} color={colors.blue} />
             </TouchableOpacity>
           ))}
+          {!topicHistory.length ? (
+            <Text style={styles.emptyText}>
+              {progressLoading ? 'Loading topic history…' : 'No topic history yet.'}
+            </Text>
+          ) : null}
         </View>
       </ScrollView>
     );
@@ -1294,7 +1493,7 @@ export default function ProgressStudent() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-      <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
+      <StatusBar style="dark" />
 
       {renderHeader()}
       {renderBody()}
@@ -1604,6 +1803,35 @@ const styles = StyleSheet.create({
     color: colors.secondary,
     marginTop: 4,
     marginBottom: 16,
+  },
+  errorCard: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: 14,
+    marginBottom: 16,
+  },
+  errorText: {
+    color: '#991B1B',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  retryBtn: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingVertical: 4,
+  },
+  retryBtnText: {
+    color: colors.blue,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  emptyText: {
+    color: colors.secondary,
+    fontSize: 13,
+    lineHeight: 19,
+    paddingVertical: 8,
   },
   summaryCard: {
     backgroundColor: colors.white,

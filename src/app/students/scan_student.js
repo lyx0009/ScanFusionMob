@@ -1,7 +1,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { CameraView, scanFromURLAsync, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -13,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import axiosInstance from '../../helpers/axiosInstance';
 
 const colors = {
   navy: '#1C3A60',
@@ -30,12 +33,43 @@ const colors = {
 
 const GRID_LINES = [0, 1, 2, 3, 4];
 
+function normalizeScanResult(rawData, responsePayload) {
+  const data = responsePayload?.data ?? responsePayload ?? {};
+  const topic = data?.topic ?? data;
+
+  return {
+    rawValue: String(rawData || ''),
+    topicId: topic?.id ?? topic?.topic_id ?? data?.topic_id ?? null,
+    title:
+      topic?.topic_title ||
+      topic?.title ||
+      data?.title ||
+      'Scanned QR Code',
+    subject:
+      topic?.subject_name ||
+      topic?.subject_title ||
+      data?.subject_name ||
+      '',
+    weekLabel:
+      topic?.week_number != null ? `Week ${topic.week_number}` : '',
+    message: data?.message || '',
+  };
+}
+
 export default function ScanStudent() {
   const [scannerActive, setScannerActive] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [permission, requestPermission] = useCameraPermissions();
+
+  const [scanningBusy, setScanningBusy] = useState(false);
+  const [readingQrImage, setReadingQrImage] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const [scannedTopic, setScannedTopic] = useState(null);
+  const scanLockRef = useRef(false);
 
   const [accountInfo, setAccountInfo] = useState({
-    fullName: 'Isabella Marie Del Rosario-Mendoza',
-    email: 'isabella.mendoza@northbridge.edu',
+    fullName: 'Student User',
+    email: 'student@scanfusion.edu',
   });
 
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
@@ -85,6 +119,146 @@ export default function ScanStudent() {
       isMounted = false;
     };
   }, []);
+
+  const handleToggleScanner = async () => {
+    setScanError('');
+
+    if (scannerActive) {
+      scanLockRef.current = false;
+      setCameraReady(false);
+      setScannerActive(false);
+      return;
+    }
+
+    if (!permission?.granted) {
+      const result = await requestPermission();
+      if (!result.granted) {
+        setScanError(
+          'Camera permission is required to scan QR codes. Enable it in your device settings to continue.',
+        );
+        return;
+      }
+    }
+
+    scanLockRef.current = false;
+    setScannedTopic(null);
+    setCameraReady(false);
+    setScannerActive(true);
+  };
+
+  const processScannedCode = async (rawValue) => {
+    const trimmed = String(rawValue || '').trim();
+    if (!trimmed) return;
+
+    setScanningBusy(true);
+    setScanError('');
+    setCameraReady(false);
+    setScannerActive(false);
+
+    try {
+      const response = await axiosInstance.post('/student/scan', {
+        token: trimmed,
+      });
+      setScannedTopic(normalizeScanResult(trimmed, response.data));
+    } catch (error) {
+      const responseData = error?.response?.data;
+      const validationErrors =
+        responseData?.errors && typeof responseData.errors === 'object'
+          ? Object.values(responseData.errors)
+              .flat()
+              .filter((message) => typeof message === 'string')
+              .join('\n')
+          : '';
+      const errorMessage =
+        (typeof responseData?.message === 'string' &&
+          responseData.message.trim()) ||
+        validationErrors ||
+        'The server rejected this QR code. Scan a valid topic QR code and try again.';
+
+      console.error('QR scan lookup failed:', {
+        status: error?.response?.status,
+        message: responseData?.message,
+        errors: responseData?.errors,
+      });
+      setScanError(errorMessage);
+    } finally {
+      setScanningBusy(false);
+    }
+  };
+
+  const handleUploadQrImage = async () => {
+    if (scanningBusy || readingQrImage) return;
+
+    setScanError('');
+    setReadingQrImage(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 1,
+      });
+      if (result.canceled) return;
+
+      const imageUri = result.assets?.[0]?.uri;
+      if (!imageUri) {
+        throw new Error('The selected image could not be opened.');
+      }
+
+      setScannedTopic(null);
+      const barcodes = await scanFromURLAsync(imageUri, ['qr']);
+      const token = barcodes.find(
+        (barcode) => typeof barcode.data === 'string' && barcode.data.trim(),
+      )?.data;
+
+      if (!token) {
+        setScanError(
+          'No QR code was found in that image. Choose a clear image showing the full QR code.',
+        );
+        return;
+      }
+
+      scanLockRef.current = true;
+      await processScannedCode(token);
+    } catch (error) {
+      console.error('Could not read uploaded QR image:', error);
+      setScanError(
+        error?.message ||
+          'Could not read that image. Choose a different QR code image and try again.',
+      );
+    } finally {
+      setReadingQrImage(false);
+    }
+  };
+
+  const handleBarcodeScanned = ({ data }) => {
+    if (scanLockRef.current || scanningBusy) return;
+    scanLockRef.current = true;
+    processScannedCode(data);
+  };
+
+  const handleOpenScannedTopic = () => {
+    const topicId = scannedTopic?.topicId;
+    if (topicId) {
+      router.push({
+        pathname: '/students/learn_student',
+        params: { topicId: String(topicId) },
+      });
+      return;
+    }
+    router.push('/students/learn_student');
+  };
+
+  const handleScanAgain = async () => {
+    setScannedTopic(null);
+    setScanError('');
+    scanLockRef.current = false;
+    setCameraReady(false);
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res.granted) return;
+    }
+    setScannerActive(true);
+  };
 
   const openAccountSheet = () => {
     setLogoutConfirmOpen(false);
@@ -177,6 +351,55 @@ export default function ScanStudent() {
     );
   }
 
+  const statusLabel = readingQrImage
+    ? 'Reading QR image…'
+    : scanningBusy
+      ? 'Checking QR code…'
+      : scannerActive
+        ? cameraReady
+          ? 'Point camera at a QR code'
+          : 'Starting camera…'
+        : 'Camera is off';
+
+  if (scannerActive && permission?.granted) {
+    return (
+      <View style={styles.cameraOnlyScreen}>
+        <StatusBar barStyle="light-content" backgroundColor="#000000" />
+        <CameraView
+          style={styles.cameraOnlyPreview}
+          facing="back"
+          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          onBarcodeScanned={handleBarcodeScanned}
+          onCameraReady={() => setCameraReady(true)}
+          onMountError={({ message }) => {
+            console.error('Camera preview failed to start:', message);
+            setCameraReady(false);
+            setScannerActive(false);
+            setScanError(`Camera failed to start: ${message}`);
+          }}
+        />
+        <View pointerEvents="box-none" style={styles.cameraOnlyControls}>
+          <Text style={styles.cameraOnlyStatus}>{statusLabel}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Stop camera scanner"
+            onPress={() => {
+              scanLockRef.current = false;
+              setCameraReady(false);
+              setScannerActive(false);
+            }}
+            style={({ pressed }) => [
+              styles.cameraOnlyStopButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.cameraOnlyStopText}>Stop scanner</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
@@ -217,6 +440,12 @@ export default function ScanStudent() {
         <Text style={styles.title}>Scan a topic QR</Text>
         <Text style={styles.subtitle}>Point your camera at a topic QR code</Text>
 
+        {scanError ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>{scanError}</Text>
+          </View>
+        ) : null}
+
         {/* Scanner Viewport */}
         <View style={styles.viewportCard}>
           <View style={styles.reticleBox}>
@@ -239,15 +468,54 @@ export default function ScanStudent() {
             <View style={[styles.corner, styles.bottomRight]} />
           </View>
 
-          <Text style={styles.cameraStatus}>
-            {scannerActive ? 'Scanner ready' : 'Camera is off'}
-          </Text>
+          <View style={styles.statusPill}>
+            <Text style={styles.cameraStatus}>{statusLabel}</Text>
+          </View>
         </View>
 
+        {scannedTopic ? (
+          <View style={styles.resultCard}>
+            <Text style={styles.resultKicker}>SCANNED RESULT</Text>
+            <Text style={styles.resultTitle}>{scannedTopic.title}</Text>
+            {scannedTopic.subject || scannedTopic.weekLabel ? (
+              <Text style={styles.resultMeta}>
+                {[scannedTopic.subject, scannedTopic.weekLabel]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            ) : null}
+            <Text style={styles.resultRaw} numberOfLines={2}>
+              Code: {scannedTopic.rawValue}
+            </Text>
+
+            <View style={styles.resultActions}>
+              <TouchableOpacity
+                style={styles.resultPrimaryBtn}
+                activeOpacity={0.85}
+                onPress={handleOpenScannedTopic}
+              >
+                <Text style={styles.primaryBtnText}>Open Topic</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.resultSecondaryBtn}
+                activeOpacity={0.85}
+                onPress={handleScanAgain}
+              >
+                <Text style={styles.secondaryBtnText}>Scan again</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
+
         <TouchableOpacity
-          style={styles.primaryBtn}
+          style={[
+            styles.primaryBtn,
+            (scanningBusy || readingQrImage) && styles.disabledButton,
+          ]}
           activeOpacity={0.85}
-          onPress={() => setScannerActive((prev) => !prev)}
+          disabled={scanningBusy || readingQrImage}
+          onPress={handleToggleScanner}
         >
           <Ionicons name="scan-outline" size={18} color={colors.white} />
           <Text style={styles.primaryBtnText}>
@@ -256,12 +524,18 @@ export default function ScanStudent() {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.secondaryBtn}
+          style={[
+            styles.secondaryBtn,
+            (scanningBusy || readingQrImage) && styles.disabledButton,
+          ]}
           activeOpacity={0.85}
-          onPress={() => {}}
+          disabled={scanningBusy || readingQrImage}
+          onPress={handleUploadQrImage}
         >
-          <Ionicons name="document-text-outline" size={18} color={colors.blue} />
-          <Text style={styles.secondaryBtnText}>Upload QR image</Text>
+          <Ionicons name="image-outline" size={18} color={colors.blue} />
+          <Text style={styles.secondaryBtnText}>
+            {readingQrImage ? 'Reading QR image…' : 'Upload QR image'}
+          </Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -463,6 +737,9 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.78,
   },
+  disabledButton: {
+    opacity: 0.6,
+  },
   scroll: {
     flex: 1,
   },
@@ -491,7 +768,56 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 16,
   },
+  errorCard: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: 12,
+    marginBottom: 14,
+  },
+  errorText: {
+    color: '#991B1B',
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  cameraOnlyScreen: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  cameraOnlyPreview: {
+    flex: 1,
+  },
+  cameraOnlyControls: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 56,
+    paddingBottom: 36,
+  },
+  cameraOnlyStatus: {
+    overflow: 'hidden',
+    borderRadius: 999,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: '700',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  cameraOnlyStopButton: {
+    borderRadius: 999,
+    backgroundColor: colors.blue,
+    paddingHorizontal: 24,
+    paddingVertical: 14,
+  },
+  cameraOnlyStopText: {
+    color: colors.white,
+    fontSize: 15,
+    fontWeight: '700',
+  },
   viewportCard: {
+    position: 'relative',
     backgroundColor: '#0A1326',
     borderRadius: 17,
     paddingVertical: 24,
@@ -499,6 +825,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 16,
+    minHeight: 274,
   },
   reticleBox: {
     width: 196,
@@ -519,7 +846,7 @@ const styles = StyleSheet.create({
   vLine: {
     width: 1,
     height: '100%',
-    backgroundColor: 'rgba(148, 163, 184, 0.14)',
+    backgroundColor: 'rgba(148, 163, 184, 0.18)',
   },
   gridRows: {
     ...StyleSheet.absoluteFillObject,
@@ -528,7 +855,7 @@ const styles = StyleSheet.create({
   hLine: {
     height: 1,
     width: '100%',
-    backgroundColor: 'rgba(148, 163, 184, 0.14)',
+    backgroundColor: 'rgba(148, 163, 184, 0.18)',
   },
   corner: {
     position: 'absolute',
@@ -564,10 +891,67 @@ const styles = StyleSheet.create({
     borderRightWidth: 4,
     borderBottomRightRadius: 4,
   },
+  statusPill: {
+    backgroundColor: 'rgba(10, 19, 38, 0.72)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
   cameraStatus: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '700',
     color: '#F8FAFC',
+  },
+  resultCard: {
+    backgroundColor: colors.white,
+    borderRadius: 17,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 15,
+    marginBottom: 14,
+  },
+  resultKicker: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.4,
+    color: colors.blue,
+  },
+  resultTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: colors.text,
+    marginTop: 4,
+  },
+  resultMeta: {
+    fontSize: 12,
+    color: colors.secondary,
+    marginTop: 2,
+  },
+  resultRaw: {
+    fontSize: 12,
+    color: colors.secondary,
+    marginTop: 6,
+  },
+  resultActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 12,
+  },
+  resultPrimaryBtn: {
+    flex: 1,
+    backgroundColor: colors.blue,
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  resultSecondaryBtn: {
+    flex: 1,
+    backgroundColor: colors.lightBlue,
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   primaryBtn: {
     flexDirection: 'row',

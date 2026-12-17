@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import axiosInstance from '../../helpers/axiosInstance';
 
 const colors = {
   navy: '#1C3A60',
@@ -28,63 +29,6 @@ const colors = {
   overlay: 'rgba(15, 23, 42, 0.42)',
 };
 
-const INSTRUCTORS = [
-  {
-    id: 'inst-1',
-    name: 'Dr. Amara Villanueva-Reyes',
-    shortName: 'Dr. Villanueva-Reyes',
-    department: 'Applied Statistics',
-    scheduleGroups: [
-      {
-        id: 'g-1',
-        day: 8,
-        dayLabel: 'Tue, Dec 8',
-        slots: [
-          {
-            id: 's-1',
-            time: '10:00–11:30 AM',
-            audience: 'All students',
-            note: 'Room B214 · Bring your questions or draft work.',
-          },
-        ],
-      },
-      {
-        id: 'g-2',
-        day: 10,
-        dayLabel: 'Thu, Dec 10',
-        slots: [
-          {
-            id: 's-2',
-            time: '2:00–3:00 PM',
-            audience: 'STAT 204 students',
-            note: 'Room B214 · Quiz review and study support.',
-          },
-        ],
-      },
-      {
-        id: 'g-3',
-        day: 14,
-        dayLabel: 'Mon, Dec 14',
-        slots: [
-          {
-            id: 's-3',
-            time: '1:00–2:30 PM',
-            audience: 'All students',
-            note: 'Room B214 · Open consultation hours.',
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'inst-2',
-    name: 'Prof. Mateo Santiago',
-    shortName: 'Prof. Santiago',
-    department: 'Research Methods · Data Literacy',
-    scheduleGroups: [],
-  },
-];
-
 const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 // December 2026 starts on Tuesday (index 1 in Mon-Sun grid)
@@ -96,16 +40,144 @@ const DECEMBER_2026_CELLS = [
   { key: 'pad-3', day: null },
 ];
 
+function formatTimeRange(slot) {
+  if (typeof slot?.time === 'string' && slot.time.trim()) {
+    return slot.time.trim();
+  }
+  const start = slot?.start_time || slot?.time_start || slot?.startTime;
+  const end = slot?.end_time || slot?.time_end || slot?.endTime;
+  if (start && end) return `${start}–${end}`;
+  return start || 'Available hours';
+}
+
+function formatDayLabel(group, dayNumber) {
+  if (typeof group?.dayLabel === 'string' && group.dayLabel.trim()) {
+    return group.dayLabel.trim();
+  }
+  if (typeof group?.day_label === 'string' && group.day_label.trim()) {
+    return group.day_label.trim();
+  }
+  const rawDate = group?.date || group?.consultation_date;
+  if (rawDate) {
+    const parsed = new Date(`${String(rawDate).slice(0, 10)}T00:00:00`);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+      });
+    }
+  }
+  return dayNumber ? `Dec ${dayNumber}` : 'Scheduled hours';
+}
+
+function resolveDayNumber(group) {
+  if (group?.day != null && Number.isFinite(Number(group.day))) {
+    return Number(group.day);
+  }
+  const rawDate = group?.date || group?.consultation_date;
+  if (rawDate) {
+    const parsed = new Date(`${String(rawDate).slice(0, 10)}T00:00:00`);
+    if (!Number.isNaN(parsed.getTime())) {
+      return parsed.getDate();
+    }
+  }
+  return null;
+}
+
+function normalizeConsultationsPayload(payload) {
+  const root = payload?.data ?? payload;
+  const rawList = Array.isArray(root)
+    ? root
+    : Array.isArray(root?.instructors)
+      ? root.instructors
+      : Array.isArray(root?.data)
+        ? root.data
+        : null;
+
+  if (!rawList) {
+    throw new Error('The consultation response is missing instructor schedules.');
+  }
+
+  return rawList.map((inst, instIdx) => {
+    const fullName =
+      inst?.name ||
+      [inst?.first_name, inst?.last_name].filter(Boolean).join(' ').trim() ||
+      'Instructor';
+
+    const shortName =
+      inst?.shortName ||
+      inst?.short_name ||
+      fullName.split(/\s+/).slice(-1)[0] ||
+      fullName;
+
+    const rawGroups = Array.isArray(inst?.scheduleGroups)
+      ? inst.scheduleGroups
+      : Array.isArray(inst?.schedule_groups)
+        ? inst.schedule_groups
+        : Array.isArray(inst?.schedules)
+          ? inst.schedules
+          : [];
+
+    const scheduleGroups = rawGroups.map((group, grpIdx) => {
+      const dayNum = resolveDayNumber(group);
+      const rawSlots = Array.isArray(group?.slots) ? group.slots : [];
+
+      return {
+        id: group?.id ?? `group-${instIdx}-${grpIdx}`,
+        day: dayNum,
+        dayLabel: formatDayLabel(group, dayNum),
+        slots: rawSlots.map((slot, slotIdx) => ({
+          id: slot?.id ?? `slot-${instIdx}-${grpIdx}-${slotIdx}`,
+          time: formatTimeRange(slot),
+          audience: slot?.audience || slot?.course_code || slot?.subject || 'All students',
+          note:
+            slot?.note ||
+            slot?.notes ||
+            [slot?.room || slot?.location, slot?.remarks].filter(Boolean).join(' · ') ||
+            'Walk-in consultation hours.',
+        })),
+      };
+    });
+
+    return {
+      id: String(inst?.id ?? inst?.instructor_id ?? `inst-${instIdx + 1}`),
+      name: fullName,
+      shortName,
+      department:
+        inst?.department || inst?.department_name || inst?.subject || 'Faculty',
+      scheduleGroups,
+    };
+  });
+}
+
+async function requestStudentConsultations() {
+  const response = await axiosInstance.get('/student/consultations');
+  return normalizeConsultationsPayload(response.data);
+}
+
+function getConsultationsErrorMessage(error) {
+  return (
+    error?.response?.data?.message ||
+    error?.message ||
+    'Could not load consultation schedules. Check your connection and try again.'
+  );
+}
+
 export default function ConsultStudent() {
-  const [selectedInstructorId, setSelectedInstructorId] = useState('inst-1');
+  const [instructors, setInstructors] = useState([]);
+  const [consultLoading, setConsultLoading] = useState(true);
+  const [consultError, setConsultError] = useState('');
+
+  const [selectedInstructorId, setSelectedInstructorId] = useState(null);
   const [instructorSheetOpen, setInstructorSheetOpen] = useState(false);
 
   const [viewMode, setViewMode] = useState('List');
   const [selectedDay, setSelectedDay] = useState(null);
 
   const [accountInfo, setAccountInfo] = useState({
-    fullName: 'Isabella Marie Del Rosario-Mendoza',
-    email: 'isabella.mendoza@northbridge.edu',
+    fullName: 'Student User',
+    email: 'student@scanfusion.edu',
   });
 
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
@@ -113,19 +185,64 @@ export default function ConsultStudent() {
   const [signedOut, setSignedOut] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
+  const loadConsultations = useCallback(async () => {
+    try {
+      const list = await requestStudentConsultations();
+      setInstructors(list);
+      setSelectedInstructorId((prev) => {
+        if (prev && list.some((inst) => inst.id === prev)) return prev;
+        return list[0]?.id ?? null;
+      });
+      setConsultError('');
+    } catch (error) {
+      console.error('Could not load consultations:', error);
+      setConsultError(getConsultationsErrorMessage(error));
+    } finally {
+      setConsultLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    requestStudentConsultations()
+      .then((list) => {
+        if (!isMounted) return;
+        setInstructors(list);
+        setSelectedInstructorId(list[0]?.id ?? null);
+        setConsultError('');
+      })
+      .catch((error) => {
+        if (!isMounted) return;
+        console.error('Could not load consultations:', error);
+        setConsultError(getConsultationsErrorMessage(error));
+      })
+      .finally(() => {
+        if (isMounted) setConsultLoading(false);
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const selectedInstructor = useMemo(
     () =>
-      INSTRUCTORS.find((inst) => inst.id === selectedInstructorId) || INSTRUCTORS[0],
-    [selectedInstructorId],
+      instructors.find((inst) => inst.id === selectedInstructorId) ||
+      instructors[0] ||
+      null,
+    [instructors, selectedInstructorId],
   );
 
-  const scheduleGroups = selectedInstructor.scheduleGroups || [];
+  const scheduleGroups = selectedInstructor?.scheduleGroups || [];
   const hasAvailability = scheduleGroups.length > 0;
 
   const availableByDay = useMemo(() => {
     const map = {};
     scheduleGroups.forEach((group) => {
-      map[group.day] = group;
+      if (group.day != null) {
+        map[group.day] = group;
+      }
     });
     return map;
   }, [scheduleGroups]);
@@ -320,17 +437,39 @@ export default function ConsultStudent() {
         <Text style={styles.title}>Consultation</Text>
         <Text style={styles.subtitle}>Find a time to speak with your instructor.</Text>
 
+        {consultError ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>{consultError}</Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                setConsultLoading(true);
+                setConsultError('');
+                loadConsultations();
+              }}
+              style={({ pressed }) => [styles.retryBtn, pressed && styles.pressed]}
+            >
+              <Text style={styles.retryBtnText}>Try again</Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Instructor Selector */}
         <TouchableOpacity
           style={styles.selectorCard}
           activeOpacity={0.85}
+          disabled={consultLoading || instructors.length === 0}
           onPress={() => setInstructorSheetOpen(true)}
         >
           <View style={styles.selectorIconBox}>
             <Ionicons name="chatbox-outline" size={20} color={colors.blue} />
           </View>
           <View style={styles.selectorBody}>
-            <Text style={styles.instructorName}>{selectedInstructor.name}</Text>
+            <Text style={styles.instructorName}>
+              {consultLoading
+                ? 'Loading instructors…'
+                : selectedInstructor?.name || 'No instructors available'}
+            </Text>
             <Text style={styles.selectHint}>SELECT INSTRUCTOR</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color={colors.blue} />
@@ -344,7 +483,13 @@ export default function ConsultStudent() {
           </Text>
         </View>
 
-        {hasAvailability ? (
+        {consultLoading ? (
+          <View style={styles.emptyAvailabilityCard}>
+            <Text style={styles.emptyAvailabilityDesc}>
+              Loading consultation hours…
+            </Text>
+          </View>
+        ) : hasAvailability ? (
           <>
             {/* List / Calendar Toggle */}
             <View style={styles.toggleRow}>
@@ -505,17 +650,20 @@ export default function ConsultStudent() {
               No upcoming availability
             </Text>
             <Text style={styles.emptyAvailabilityDesc}>
-              {selectedInstructor.shortName} hasn&apos;t posted consultation hours.
-              Check back later or choose another instructor.
+              {selectedInstructor
+                ? `${selectedInstructor.shortName} hasn't posted consultation hours. Check back later or choose another instructor.`
+                : 'No consultation schedules are available right now.'}
             </Text>
 
-            <TouchableOpacity
-              style={styles.chooseInstructorBtn}
-              activeOpacity={0.85}
-              onPress={() => setInstructorSheetOpen(true)}
-            >
-              <Text style={styles.chooseInstructorBtnText}>Choose instructor</Text>
-            </TouchableOpacity>
+            {instructors.length > 0 ? (
+              <TouchableOpacity
+                style={styles.chooseInstructorBtn}
+                activeOpacity={0.85}
+                onPress={() => setInstructorSheetOpen(true)}
+              >
+                <Text style={styles.chooseInstructorBtnText}>Choose instructor</Text>
+              </TouchableOpacity>
+            ) : null}
           </View>
         )}
       </ScrollView>
@@ -588,7 +736,7 @@ export default function ConsultStudent() {
             </Text>
 
             <View style={styles.instructorOptionList}>
-              {INSTRUCTORS.map((inst) => (
+              {instructors.map((inst) => (
                 <TouchableOpacity
                   key={inst.id}
                   style={styles.instructorOptionCard}
@@ -809,6 +957,29 @@ const styles = StyleSheet.create({
     color: colors.secondary,
     marginTop: 4,
     marginBottom: 15,
+  },
+  errorCard: {
+    backgroundColor: '#FEF2F2',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: 14,
+    marginBottom: 14,
+  },
+  errorText: {
+    color: '#991B1B',
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  retryBtn: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    paddingVertical: 4,
+  },
+  retryBtnText: {
+    color: colors.blue,
+    fontSize: 14,
+    fontWeight: '700',
   },
   selectorCard: {
     flexDirection: 'row',

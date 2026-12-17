@@ -4,15 +4,22 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import QRCode from 'react-native-qrcode-svg';
+import axiosInstance from '../../helpers/axiosInstance';
 
 const colors = {
   navy: '#1C3A60',
@@ -32,68 +39,14 @@ const colors = {
   overlay: 'rgba(15, 23, 42, 0.42)',
 };
 
-const LEARN_ENTRIES = [
-  {
-    type: 'instructor',
-    id: 'inst-1',
-    initials: 'AV',
-    name: 'Dr. Amara Villanueva-Reyes',
-    email: 'amara.reyes@northbridge.edu',
-    phone: '+1 (617) 555-0142',
-  },
-  {
-    type: 'subject',
-    id: 'sub-1',
-    code: 'STAT 204',
-    title: 'Applied Statistics for Health and Social Sciences',
-    meta: '6 unlocked  ·  3 completed  ·  38%',
-    progress: 38,
-  },
-  {
-    type: 'instructor',
-    id: 'inst-2',
-    initials: 'MS',
-    name: 'Prof. Mateo Santiago',
-    email: 'mateo.santiago@northbridge.edu',
-    phone: null,
-  },
-  {
-    type: 'subject',
-    id: 'sub-2',
-    code: 'RES 210',
-    title: 'Research Methods and Academic Writing',
-    meta: '6 unlocked  ·  4 completed  ·  50%',
-    progress: 50,
-  },
-];
-
 const QUESTION_TYPES = ['Multiple Choice', 'True/False', 'Identification'];
 const DIFFICULTIES = ['Medium', 'Easy', 'Hard'];
 const QUESTION_COUNTS = [5, 10, 15, 20];
-
-const RECENT_QUIZ_HISTORY = [
-  {
-    id: 'qh-1',
-    scoreLabel: '80%  ·  4 of 5 correct',
-    meta: 'Multiple Choice · Medium · Dec 5',
-    icon: 'checkmark',
-    completed: true,
-  },
-  {
-    id: 'qh-2',
-    scoreLabel: '40%  ·  2 of 5 correct',
-    meta: 'True/False · Easy · Dec 2',
-    icon: 'radio-button-on-outline',
-    completed: false,
-  },
-  {
-    id: 'qh-3',
-    scoreLabel: '80%  ·  8 of 10 correct',
-    meta: 'Multiple Choice · Medium · Nov 30',
-    icon: 'checkmark',
-    completed: true,
-  },
-];
+const QUESTION_TYPE_VALUES = {
+  'Multiple Choice': 'mcq',
+  'True/False': 'truefalse',
+  Identification: 'identification',
+};
 
 const CONFIDENCE_INTERVAL_QUESTIONS = [
   {
@@ -181,117 +134,331 @@ const CONFIDENCE_INTERVAL_QUESTIONS = [
   },
 ];
 
-function buildQuestionsForTopic(topic) {
-  const title = topic?.title || 'this topic';
-  const concepts = topic?.keyConcepts || 'key concepts from the study guide';
-  const firstObjective =
-    topic?.objectives?.[0] || 'Apply the main lesson concepts in context.';
-  const secondObjective =
-    topic?.objectives?.[1] || 'Distinguish key statistical terms accurately.';
+function getInitials(fullName = '') {
+  const parts = String(fullName)
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'IN';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
-  return [
-    {
-      id: 'gen-1',
-      question: `Which statement best reflects "${firstObjective}" for ${title}?`,
-      options: [
-        {
-          key: 'A',
-          text: `It applies ${concepts} directly to the study context.`,
-        },
-        {
-          key: 'B',
-          text: 'It ignores sample context and units completely.',
-        },
-        {
-          key: 'C',
-          text: 'It assumes every sample has zero variability.',
-        },
-        {
-          key: 'D',
-          text: 'It replaces empirical evidence with guesswork.',
-        },
-      ],
-      correctKey: 'A',
-      correctAnswerText: `It applies ${concepts} directly to the study context.`,
-      explanation: `Focus on ${concepts} when interpreting results for ${title}.`,
-    },
-    {
-      id: 'gen-2',
-      question: `Which point supports "${secondObjective}"?`,
-      options: [
-        {
-          key: 'A',
-          text: 'Comparing definitions and assumptions before drawing conclusions.',
-        },
-        {
-          key: 'B',
-          text: 'Treating all estimates as exact population parameters.',
-        },
-        {
-          key: 'C',
-          text: 'Dropping measurement units from final interpretations.',
-        },
-        {
-          key: 'D',
-          text: 'Skipping worked examples before evaluating findings.',
-        },
-      ],
-      correctKey: 'A',
-      correctAnswerText:
-        'Comparing definitions and assumptions before drawing conclusions.',
-      explanation:
-        'Careful comparison prevents common misinterpretations in applied analysis.',
-    },
-    {
-      id: 'gen-3',
-      question: `What should you check first when reviewing materials for ${title}?`,
-      options: [
-        { key: 'A', text: 'Only the final page number' },
-        {
-          key: 'B',
-          text: 'How the core concepts and terms relate to the problem setup',
-        },
-        { key: 'C', text: 'Whether font size is bold' },
-        { key: 'D', text: 'Nothing before the exam' },
-      ],
-      correctKey: 'B',
-      correctAnswerText:
-        'How the core concepts and terms relate to the problem setup',
-      explanation:
-        'Connecting definitions to the problem context makes each step clearer.',
-    },
-    {
-      id: 'gen-4',
-      question: `Why are worked examples helpful before taking a quiz on ${title}?`,
-      options: [
-        {
-          key: 'A',
-          text: 'They show how to translate ideas into clear answers',
-        },
-        { key: 'B', text: 'They remove the need to read the prompt' },
-        { key: 'C', text: 'They guarantee identical wording on every test' },
-        { key: 'D', text: 'They eliminate all calculations' },
-      ],
-      correctKey: 'A',
-      correctAnswerText:
-        'They show how to translate ideas into clear answers',
-      explanation:
-        'Worked examples model how to structure accurate explanations.',
-    },
-    {
-      id: 'gen-5',
-      question: `Which key concept area is central to ${title}?`,
-      options: [
-        { key: 'A', text: concepts },
-        { key: 'B', text: 'Unrelated spreadsheet formatting' },
-        { key: 'C', text: 'Hardware BIOS configuration' },
-        { key: 'D', text: 'Graphic color palettes only' },
-      ],
-      correctKey: 'A',
-      correctAnswerText: concepts,
-      explanation: `${concepts} anchors the main takeaways for this lesson.`,
-    },
-  ];
+function getInstructorDisplayName(instructor, fallback = 'Instructor') {
+  if (typeof instructor === 'string') {
+    return instructor.trim() || fallback;
+  }
+  if (!instructor || typeof instructor !== 'object') return fallback;
+
+  const firstMiddleLast = [
+    instructor.first_name,
+    instructor.middle_name,
+    instructor.last_name,
+  ]
+    .filter((name) => typeof name === 'string' && name.trim())
+    .join(' ');
+
+  return (
+    (typeof instructor.name === 'string' && instructor.name.trim()) ||
+    (typeof instructor.full_name === 'string' &&
+      instructor.full_name.trim()) ||
+    firstMiddleLast ||
+    fallback
+  );
+}
+
+function normalizeTextList(value) {
+  if (Array.isArray(value)) {
+    return value.filter((item) => typeof item === 'string' && item.trim());
+  }
+  if (typeof value !== 'string' || !value.trim()) return [];
+
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((item) => typeof item === 'string' && item.trim());
+    }
+  } catch {
+    // Store plain text objectives as newline-separated items.
+  }
+
+  return value
+    .split(/\r?\n/)
+    .map((item) => item.replace(/^[\s•*-]+/, '').trim())
+    .filter(Boolean);
+}
+
+function getApiErrorMessage(error, fallbackMessage) {
+  const responseData = error?.response?.data;
+  const validationErrors =
+    responseData?.errors && typeof responseData.errors === 'object'
+      ? Object.values(responseData.errors)
+          .flat()
+          .filter((message) => typeof message === 'string')
+          .join('\n')
+      : '';
+
+  return (
+    (typeof responseData?.message === 'string' &&
+      responseData.message.trim()) ||
+    validationErrors ||
+    fallbackMessage
+  );
+}
+
+function sanitizeFileName(fileName, fallbackName) {
+  const safeName = String(fileName || fallbackName)
+    .split(/[\\/]/)
+    .pop()
+    .replace(/[<>:"|?*\u0000-\u001f]/g, '_')
+    .trim();
+
+  return safeName || fallbackName;
+}
+
+function getMaterialFileExtension(type) {
+  const normalizedType = String(type || '').toLowerCase();
+  if (normalizedType.includes('pdf')) return 'pdf';
+  if (
+    normalizedType.includes('powerpoint') ||
+    normalizedType.includes('ppt')
+  ) {
+    return 'ppt';
+  }
+  if (normalizedType.includes('video')) return 'mp4';
+  return 'file';
+}
+
+function normalizeLearnEntries(payload) {
+  const responseData = payload?.data ?? payload;
+  const subjects = Array.isArray(responseData)
+    ? responseData
+    : Array.isArray(responseData?.subjects)
+      ? responseData.subjects
+      : [];
+  const combined = [];
+  const seenInstructors = new Set();
+
+  subjects.forEach((sub, index) => {
+    const instructor = sub?.instructor;
+    if (instructor && typeof instructor === 'object') {
+      const instructorId = String(instructor.id ?? instructor.name ?? index);
+      if (!seenInstructors.has(instructorId)) {
+        seenInstructors.add(instructorId);
+        const name = getInstructorDisplayName(instructor);
+      combined.push({
+        type: 'instructor',
+          id: instructorId,
+          initials: getInitials(name),
+        name,
+          email: instructor.email || '',
+          phone: instructor.phone || instructor.contact_number || null,
+      });
+      }
+    }
+
+    const unlocked = Number(sub?.unlocked_topic_count ?? 0);
+    const completed = Number(sub?.completed_count ?? 0);
+    const progress =
+      unlocked > 0 ? Math.round((completed / unlocked) * 100) : 0;
+    combined.push({
+      type: 'subject',
+      id: String(sub?.id ?? sub?.subject_id ?? `subject-${index + 1}`),
+      code: sub?.subject_code || sub?.code || 'COURSE',
+      title: sub?.subject_name || sub?.title || 'Untitled Subject',
+      meta: `${unlocked} unlocked  ·  ${completed} completed  ·  ${progress}%`,
+      progress,
+    });
+  });
+
+  return combined;
+}
+
+function normalizeSyllabus(subjectId, payload, fallbackSubject) {
+  const root = payload?.data ?? payload ?? {};
+  const subject = root?.subject ?? root;
+  const syllabusWeeks = Array.isArray(root?.weeks)
+    ? root.weeks
+    : Array.isArray(subject?.weeks)
+      ? subject.weeks
+      : [];
+  const topicsByWeek = root?.topics_by_week ?? subject?.topics_by_week;
+  const rawWeeks =
+    syllabusWeeks.length > 0
+      ? syllabusWeeks
+      : topicsByWeek && typeof topicsByWeek === 'object'
+        ? Object.entries(topicsByWeek).map(([weekNumber, topics]) => ({
+            week_number: Number(weekNumber),
+            topics: Array.isArray(topics) ? topics : [],
+          }))
+        : [];
+
+  const progressPercent = Number(
+    subject?.progress_percent ??
+      subject?.progress ??
+      fallbackSubject?.progress ??
+      0,
+  );
+
+  const completedTopics =
+    subject?.completed_topics ?? subject?.completed_count ?? null;
+  const totalTopics = subject?.total_topics ?? subject?.topics_count ?? null;
+
+  const weeks = rawWeeks.map((wk, wIdx) => {
+    const topics = (Array.isArray(wk?.topics) ? wk.topics : []).map(
+      (tp, tIdx) => {
+        const locked = Boolean(tp?.locked ?? tp?.is_locked ?? false);
+        const isCompleted = Boolean(
+          tp?.completed ??
+            tp?.is_completed ??
+            String(tp?.progress_status || tp?.status || '')
+              .toLowerCase()
+              .includes('completed'),
+        );
+        const icon =
+          tp?.icon ||
+          (locked
+            ? 'lock-closed-outline'
+            : isCompleted
+              ? 'checkmark'
+              : 'book-outline');
+
+        return {
+          id: String(tp?.id ?? tp?.topic_id ?? `tp-${wIdx}-${tIdx}`),
+          title: tp?.title || tp?.topic_title || 'Untitled Topic',
+          courseCode:
+            tp?.course_code ||
+            subject?.code ||
+            subject?.subject_code ||
+            fallbackSubject?.code ||
+            'SUBJECT',
+          weekLabel:
+            tp?.week_label ||
+            (wk?.week_number != null
+              ? `WEEK ${wk.week_number}`
+              : wk?.heading || `WEEK ${wIdx + 1}`),
+          subjectTitle:
+            tp?.subject_title ||
+            subject?.subject_name ||
+            subject?.title ||
+            subject?.subject_title ||
+            fallbackSubject?.title ||
+            'Subject Syllabus',
+          status:
+            tp?.status ||
+            tp?.progress_status ||
+            (locked
+              ? 'Locked'
+              : isCompleted
+                ? 'Completed'
+                : 'Not started'),
+          progressBadge:
+            tp?.progress_badge ||
+            (isCompleted
+              ? 'Completed'
+              : locked
+                ? 'Locked'
+                : tp?.progress_status === 'viewed'
+                  ? 'Viewed'
+                  : 'Not started'),
+          latestQuizScore:
+            tp?.latest_quiz_score ??
+            (tp?.score != null ? `${tp.score}%` : tp?.quiz_score ?? '—'),
+          icon,
+          locked,
+          summary:
+            tp?.summary ||
+            tp?.description ||
+            'Review the lesson overview and study materials for this topic.',
+          objectives: normalizeTextList(tp?.objectives),
+          instructions:
+            tp?.study_instructions ||
+            tp?.instructions ||
+            'Read the attached materials and take the quiz when ready.',
+          keyConcepts:
+            tp?.key_concepts || tp?.keyConcepts || 'Core lesson concepts',
+          materials: Array.isArray(tp?.materials)
+            ? tp.materials.map((m, mIdx) => ({
+                id: String(m?.id ?? m?.material_id ?? `mat-${mIdx}`),
+                title:
+                  m?.label ||
+                  m?.original_name ||
+                  m?.title ||
+                  m?.name ||
+                  'Study material',
+                type: m?.type || m?.file_type || 'PDF',
+                icon: m?.icon || 'document-text-outline',
+                textContent: m?.text_content || '',
+                filePath: m?.file_path || '',
+                previewEyebrow:
+                  m?.preview_eyebrow ||
+                  String(m?.type || 'PDF').toUpperCase(),
+                previewCardTitle:
+                  m?.preview_title || m?.title || 'Material preview',
+                previewBody:
+                  m?.preview_body ||
+                  m?.text_content ||
+                  m?.content ||
+                  m?.description ||
+                  `${m?.title || 'Material'} preview.`,
+              }))
+            : [],
+          token: tp?.token || null,
+          qrPath: tp?.qr_path || null,
+          qrLabel:
+            tp?.qr_label ||
+            `ScanFusion · ${subject?.code || fallbackSubject?.code || 'SUBJECT'}`,
+          qrSubtitle:
+            tp?.qr_subtitle ||
+            `${subject?.code || fallbackSubject?.code || 'SUBJECT'} · ${tp?.title || 'Topic'} QR`,
+        };
+      },
+    );
+
+    return {
+      id: String(wk?.id ?? wk?.week_id ?? `wk-${wIdx + 1}`),
+      eyebrow: wk?.eyebrow ?? (wIdx === 0 ? 'CURRENT WEEK' : null),
+      heading:
+        wk?.heading ||
+        wk?.title ||
+        (wk?.week_number != null
+          ? `Week ${wk.week_number}`
+          : `Week ${wIdx + 1}`),
+      topics,
+    };
+  });
+
+  return {
+    id: String(subjectId),
+    code:
+      subject?.code ||
+      subject?.subject_code ||
+      fallbackSubject?.code ||
+      'SUBJECT',
+    title:
+      subject?.subject_name ||
+      subject?.title ||
+      subject?.subject_title ||
+      fallbackSubject?.title ||
+      'Subject Syllabus',
+    instructor: getInstructorDisplayName(
+      subject?.instructor || subject?.instructor_name,
+      'Assigned Instructor',
+    ),
+    department:
+      subject?.department?.department_name ||
+      subject?.department_name ||
+      (typeof subject?.department === 'string' ? subject.department : ''),
+    units: subject?.units ? `${subject.units}` : '',
+    progressPercent: Number.isFinite(progressPercent) ? progressPercent : 0,
+    summaryText:
+      subject?.summary_text ||
+      (completedTopics != null &&
+      (totalTopics != null || subject?.topic_count != null)
+        ? `${completedTopics} of ${totalTopics ?? subject.topic_count} topics completed`
+        : `${Number.isFinite(progressPercent) ? progressPercent : 0}% completed`),
+    weeks,
+  };
 }
 
 const SYLLABUS_DATA = {
@@ -909,43 +1076,23 @@ const SYLLABUS_DATA = {
   },
 };
 
-// 11x11 deterministic mock QR grid with three corner finder patterns
-const MOCK_QR_MATRIX = [
-  [1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1],
-  [1, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0],
-  [1, 0, 1, 1, 1, 0, 1, 0, 0, 1, 1],
-  [1, 0, 1, 1, 1, 0, 1, 0, 1, 0, 0],
-  [1, 0, 1, 1, 1, 0, 1, 0, 1, 1, 1],
-  [1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0],
-  [1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1],
-  [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0],
-  [1, 1, 0, 1, 0, 1, 1, 1, 0, 1, 1],
-  [0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0],
-  [1, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0],
-];
-
-function MockQrCodeMatrix() {
-  return (
-    <View style={styles.qrMatrixBox} accessibilityLabel="Mock QR code">
-      {MOCK_QR_MATRIX.map((row, rowIdx) => (
-        <View key={`qr-row-${rowIdx}`} style={styles.qrRow}>
-          {row.map((cell, colIdx) => (
-            <View
-              key={`qr-cell-${rowIdx}-${colIdx}`}
-              style={[
-                styles.qrCell,
-                cell === 1 ? styles.qrCellDark : styles.qrCellLight,
-              ]}
-            />
-          ))}
-        </View>
-      ))}
-    </View>
-  );
-}
-
 export default function LearnStudent() {
+  const [learnEntries, setLearnEntries] = useState([]);
+  const [loadingLearn, setLoadingLearn] = useState(true);
+  const [loadingSyllabus, setLoadingSyllabus] = useState(false);
+  const [submittingQuiz, setSubmittingQuiz] = useState(false);
+  const [generatingQuiz, setGeneratingQuiz] = useState(false);
+  const [loadingQuizHistory, setLoadingQuizHistory] = useState(false);
+  const [downloadingMaterial, setDownloadingMaterial] = useState(false);
+  const [apiNotice, setApiNotice] = useState('');
+  const [quizError, setQuizError] = useState('');
+  const [materialError, setMaterialError] = useState('');
+  const [quizHistory, setQuizHistory] = useState([]);
+  const [quizHistoryError, setQuizHistoryError] = useState('');
+  const [learnRefreshKey, setLearnRefreshKey] = useState(0);
+
   const [selectedSubjectId, setSelectedSubjectId] = useState(null);
+  const [remoteSyllabus, setRemoteSyllabus] = useState(null);
   const [selectedTopic, setSelectedTopic] = useState(null);
   const [selectedMaterial, setSelectedMaterial] = useState(null);
 
@@ -961,11 +1108,10 @@ export default function LearnStudent() {
   const [submittedAttempt, setSubmittedAttempt] = useState(null);
 
   const [qrModalOpen, setQrModalOpen] = useState(false);
-  const [qrDownloadPreviewOpen, setQrDownloadPreviewOpen] = useState(false);
 
   const [accountInfo, setAccountInfo] = useState({
-    fullName: 'Isabella Marie Del Rosario-Mendoza',
-    email: 'isabella.mendoza@northbridge.edu',
+    fullName: 'Student User',
+    email: 'student@scanfusion.edu',
   });
 
   const [accountSheetOpen, setAccountSheetOpen] = useState(false);
@@ -976,47 +1122,80 @@ export default function LearnStudent() {
   useEffect(() => {
     let isMounted = true;
 
-    const loadStudentProfile = async () => {
+    const loadStudentProfileAndLearnData = async () => {
       try {
         const storedUser = await AsyncStorage.getItem('user');
-        if (!storedUser) return;
+        if (storedUser && isMounted) {
+          const user = JSON.parse(storedUser);
+          const fullName =
+            typeof user?.name === 'string' && user.name.trim()
+              ? user.name.trim()
+              : [
+                  user?.first_name ?? user?.firstName,
+                  user?.last_name ?? user?.lastName,
+                ]
+                  .filter((v) => typeof v === 'string' && v.trim())
+                  .join(' ')
+                  .trim();
 
-        const user = JSON.parse(storedUser);
-        const fullName =
-          typeof user?.name === 'string' && user.name.trim()
-            ? user.name.trim()
-            : [user?.first_name ?? user?.firstName, user?.last_name ?? user?.lastName]
-                .filter((v) => typeof v === 'string' && v.trim())
-                .join(' ')
-                .trim();
+          const resolvedFirst =
+            user?.first_name ??
+            user?.firstName ??
+            (fullName ? fullName.split(/\s+/)[0] : '');
 
-        const resolvedFirst =
-          user?.first_name ??
-          user?.firstName ??
-          (fullName ? fullName.split(/\s+/)[0] : '');
-
-        if (!isMounted) return;
-
-        setAccountInfo({
-          fullName: fullName || resolvedFirst || 'Student User',
-          email:
-            typeof user?.email === 'string' && user.email.trim()
-              ? user.email.trim()
-              : 'student@scanfusion.edu',
-        });
+          setAccountInfo({
+            fullName: fullName || resolvedFirst || 'Student User',
+            email:
+              typeof user?.email === 'string' && user.email.trim()
+                ? user.email.trim()
+                : 'student@scanfusion.edu',
+          });
+        }
       } catch (error) {
         console.error('Could not load student profile:', error);
       }
+
+      if (!isMounted) return;
+      setLoadingLearn(true);
+      setApiNotice('');
+
+      try {
+        const response = await axiosInstance.get('/student/subjects');
+        if (!isMounted) return;
+        const entries = normalizeLearnEntries(response?.data);
+        setLearnEntries(entries);
+        if (entries.length === 0) {
+          setApiNotice('No subjects are currently assigned to your account.');
+        }
+      } catch (error) {
+        console.error('Could not load student subjects:', error);
+        if (!isMounted) return;
+        setLearnEntries([]);
+        setApiNotice(
+          getApiErrorMessage(
+            error,
+            'Could not load your subjects. Check your connection and try again.',
+          ),
+        );
+      } finally {
+        if (isMounted) setLoadingLearn(false);
+      }
     };
 
-    loadStudentProfile();
+    loadStudentProfileAndLearnData();
 
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [learnRefreshKey]);
 
-  const activeSyllabus = selectedSubjectId ? SYLLABUS_DATA[selectedSubjectId] : null;
+  const activeSyllabus = useMemo(() => {
+    if (!selectedSubjectId) return null;
+    if (remoteSyllabus && String(remoteSyllabus.id) === String(selectedSubjectId)) {
+      return remoteSyllabus;
+    }
+    return SYLLABUS_DATA[selectedSubjectId] || null;
+  }, [selectedSubjectId, remoteSyllabus]);
 
   const currentQuestion = quizQuestions[currentQuestionIdx] || null;
   const totalQuizQuestions = quizQuestions.length || questionCount;
@@ -1026,76 +1205,144 @@ export default function LearnStudent() {
     return Math.round(((currentQuestionIdx + 1) / totalQuizQuestions) * 100);
   }, [currentQuestionIdx, totalQuizQuestions]);
 
-  const handleSubjectPress = (subjectId) => {
-    if (SYLLABUS_DATA[subjectId]) {
-      setSelectedMaterial(null);
-      setSelectedTopic(null);
-      setQuizStage(null);
-      setSelectedSubjectId(subjectId);
-    } else {
-      router.navigate('/students/progress_student');
+  const handleSubjectPress = async (subjectEntry) => {
+    const subjectId =
+      typeof subjectEntry === 'string' ? subjectEntry : subjectEntry?.id;
+    const fallbackSubject =
+      typeof subjectEntry === 'object' ? subjectEntry : null;
+
+    if (!subjectId) {
+      setApiNotice('This subject does not have a valid ID.');
+      return;
+    }
+
+    setSelectedMaterial(null);
+    setSelectedTopic(null);
+    setQuizStage(null);
+    setRemoteSyllabus(null);
+    setApiNotice('');
+    setSelectedSubjectId(subjectId);
+    setLoadingSyllabus(true);
+
+    try {
+      const response = await axiosInstance.get(`/student/subjects/${subjectId}`);
+
+      const normalized = normalizeSyllabus(
+        subjectId,
+        response?.data,
+        fallbackSubject,
+      );
+      setRemoteSyllabus(normalized);
+    } catch (error) {
+      console.error('Could not load subject topics:', error);
+      setApiNotice(
+        getApiErrorMessage(
+          error,
+          'Could not load this subject. Please try again.',
+        ),
+      );
+    } finally {
+      setLoadingSyllabus(false);
     }
   };
 
-  const handleTopicPress = (topic, syllabus) => {
+  const handleTopicPress = async (topic, syllabus) => {
     if (topic.locked) return;
-    const resolvedCode = topic.courseCode || syllabus?.code || 'RES 210';
-    const resolvedWeek = topic.weekLabel || 'WEEK 4';
+    const resolvedCode = topic.courseCode || syllabus?.code || 'SUBJECT';
+    const resolvedWeek = topic.weekLabel || 'WEEK 1';
     const resolvedSubjectTitle =
-      topic.subjectTitle ||
-      syllabus?.title ||
-      'Research Methods and Academic Writing';
+      topic.subjectTitle || syllabus?.title || 'Subject Syllabus';
 
-    setSelectedMaterial(null);
-    setQuizStage(null);
-    setSelectedTopic({
+    const baseTopic = {
       ...topic,
       courseCode: resolvedCode,
       weekLabel: resolvedWeek,
       subjectTitle: resolvedSubjectTitle,
       progressBadge: topic.progressBadge || 'Not started',
       latestQuizScore: topic.latestQuizScore || '—',
-      summary:
-        topic.summary ||
-        'Review how applied statistical methods support empirical claims in research.',
-      objectives: Array.isArray(topic.objectives)
-        ? topic.objectives
-        : [
-            'Match research questions to appropriate data and analysis methods.',
-            'Interpret results accurately in context.',
-          ],
-      instructions:
-        topic.instructions ||
-        'Read the study materials and complete the practice items before starting the quiz.',
-      keyConcepts:
-        topic.keyConcepts ||
-        'Research design · Variables · Statistical inference',
+      summary: topic.summary || '',
+      objectives: Array.isArray(topic.objectives) ? topic.objectives : [],
+      instructions: topic.instructions || '',
+      keyConcepts: topic.keyConcepts || '',
       questions:
-        Array.isArray(topic.questions) && topic.questions.length > 0
-          ? topic.questions
-          : buildQuestionsForTopic(topic),
-      materials:
-        Array.isArray(topic.materials) && topic.materials.length > 0
-          ? topic.materials
-          : [
-              {
-                id: 'm-default-1',
-                title: 'Topic study guide',
-                type: 'PDF',
-                icon: 'document-text-outline',
-                previewEyebrow: 'PDF',
-                previewCardTitle: 'From the study guide',
-                previewBody:
-                  'Align your study design, variable measurement, and statistical analysis before drawing conclusions.',
-              },
-            ],
+        Array.isArray(topic.questions) ? topic.questions : [],
+      materials: Array.isArray(topic.materials) ? topic.materials : [],
       qrLabel:
         topic.qrLabel ||
         `ScanFusion · ${resolvedCode} / ${resolvedWeek.replace('WEEK ', 'Week ')}`,
       qrSubtitle:
-        topic.qrSubtitle ||
-        `${resolvedCode} · ${topic.title} · Sample QR`,
-    });
+        topic.qrSubtitle || `${resolvedCode} · ${topic.title} · Topic QR`,
+    };
+
+    setSelectedMaterial(null);
+    setQuizStage(null);
+    setApiNotice('');
+    setQuizError('');
+    setSelectedTopic(baseTopic);
+
+    try {
+      const response = await axiosInstance.get(`/student/topics/${topic.id}`);
+      const detail = response?.data?.data ?? response?.data;
+      if (detail && typeof detail === 'object') {
+        const objectives = normalizeTextList(detail.objectives);
+        const materials = Array.isArray(detail.materials)
+          ? detail.materials.map((material, index) => {
+              const materialType = String(material?.type || 'file');
+              const title =
+                material?.label ||
+                material?.original_name ||
+                material?.title ||
+                `Material ${index + 1}`;
+              const textContent = material?.text_content || '';
+
+              return {
+                id: String(material?.id ?? `material-${index + 1}`),
+                downloadId: material?.id ?? null,
+                title,
+                original_name: material?.original_name,
+                type: materialType,
+                icon: 'document-text-outline',
+                filePath: material?.file_path || '',
+                textContent,
+                previewEyebrow: materialType.toUpperCase(),
+                previewCardTitle: title,
+                previewBody:
+                  textContent ||
+                  material?.description ||
+                  'No text preview is available for this uploaded file.',
+              };
+            })
+          : [];
+        setSelectedTopic((prev) => ({
+          ...prev,
+          title: detail.topic_title || detail.title || prev.title,
+          subjectTitle: detail.subject_name || prev.subjectTitle,
+          summary: detail.summary || prev.summary,
+          instructions:
+            detail.study_instructions ||
+            detail.instructions ||
+            prev.instructions,
+          keyConcepts:
+            detail.key_concepts || detail.keyConcepts || prev.keyConcepts,
+          latestQuizScore: detail.progress?.score != null
+            ? `${detail.progress.score}%`
+            : prev.latestQuizScore,
+          progressBadge: detail.progress?.status || prev.progressBadge,
+          objectives: objectives.length > 0 ? objectives : prev.objectives,
+          materials,
+          token: detail.token || prev.token,
+          qrPath: detail.qr_path || prev.qrPath,
+        }));
+      }
+    } catch (error) {
+      console.error('Could not load topic details:', error);
+      setApiNotice(
+        getApiErrorMessage(
+          error,
+          'Could not load the topic details. Some information may be unavailable.',
+        ),
+      );
+    }
   };
 
   const handleStartQuizSetup = (topic) => {
@@ -1103,31 +1350,126 @@ export default function LearnStudent() {
     setQuizStage('setup');
     setSubmitConfirmOpen(false);
     setSubmittedAttempt(null);
-    setSelectedTopic((prev) => prev || topic);
+    setSelectedTopic(topic);
+    setQuizError('');
+    setApiNotice('');
+    setQuizHistory([]);
+    setQuizHistoryError('');
+    setLoadingQuizHistory(true);
+
+    axiosInstance
+      .get('/student/quizzes/attempts', {
+        params: { topic_id: Number(topic.id) },
+      })
+      .then((response) => {
+        const attempts = response?.data?.data;
+        if (!Array.isArray(attempts)) {
+          throw new Error('The server returned an invalid quiz history.');
+        }
+        setQuizHistory(
+          attempts.map((attempt) => {
+            const typeLabels = {
+              mcq: 'Multiple Choice',
+              truefalse: 'True/False',
+              identification: 'Identification',
+            };
+            const date = attempt.created_at
+              ? new Date(attempt.created_at).toLocaleDateString()
+              : '';
+
+            return {
+              id: String(attempt.id),
+              scoreLabel: `${attempt.score}% · ${attempt.total} questions`,
+              meta: [
+                typeLabels[attempt.type] || attempt.type,
+                attempt.difficulty
+                  ? attempt.difficulty[0].toUpperCase() +
+                    attempt.difficulty.slice(1)
+                  : '',
+                date,
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              icon: Number(attempt.score) >= 60 ? 'checkmark' : 'refresh',
+            };
+          }),
+        );
+      })
+      .catch((error) => {
+        console.error('Could not load quiz history:', error);
+        setQuizHistoryError(
+          getApiErrorMessage(error, 'Could not load quiz history.'),
+        );
+      })
+      .finally(() => setLoadingQuizHistory(false));
   };
 
-  const handleGenerateQuiz = () => {
-    const baseQuestions =
-      selectedTopic?.questions && selectedTopic.questions.length > 0
-        ? selectedTopic.questions
-        : buildQuestionsForTopic(selectedTopic);
-
-    const expanded = [];
-    for (let i = 0; i < questionCount; i += 1) {
-      const src = baseQuestions[i % baseQuestions.length];
-      expanded.push({
-        ...src,
-        id: `${src.id}-${i + 1}`,
-        questionNumber: i + 1,
-      });
+  const handleGenerateQuiz = async () => {
+    if (!selectedTopic?.id) {
+      setQuizError('This topic is missing its backend ID.');
+      return;
     }
 
-    setQuizQuestions(expanded);
-    setCurrentQuestionIdx(0);
-    setAnswersByQuestion({});
-    setSubmittedAttempt(null);
-    setSubmitConfirmOpen(false);
-    setQuizStage('taking');
+    setGeneratingQuiz(true);
+    setQuizError('');
+    try {
+      const response = await axiosInstance.post('/student/quizzes/generate', {
+        topic_id: Number(selectedTopic.id),
+        type: QUESTION_TYPE_VALUES[questionType],
+        difficulty: difficulty.toLowerCase(),
+        count: questionCount,
+      });
+      const remoteQuestions =
+        response?.data?.data?.questions ?? response?.data?.questions;
+      if (!Array.isArray(remoteQuestions) || remoteQuestions.length === 0) {
+        throw new Error('The server did not return any quiz questions.');
+      }
+
+      const questions = remoteQuestions.map((question, index) => {
+        const options = [
+          ['A', question?.choice_a],
+          ['B', question?.choice_b],
+          ['C', question?.choice_c],
+          ['D', question?.choice_d],
+        ]
+          .filter(([, text]) => typeof text === 'string' && text.trim())
+          .map(([key, text]) => ({ key, text }));
+        const correctAnswer = String(question?.correct_answer || '');
+        const correctKey = /^[a-d]$/i.test(correctAnswer)
+          ? correctAnswer.toUpperCase()
+          : correctAnswer;
+        const correctOption = options.find(
+          (option) => option.key === correctKey,
+        );
+
+        return {
+          id: String(question.id),
+          questionNumber: index + 1,
+          question: question.question,
+          options,
+          correctKey,
+          correctAnswerText: correctOption?.text || correctAnswer,
+          explanation: question.explanation || '',
+        };
+      });
+
+      setQuizQuestions(questions);
+      setCurrentQuestionIdx(0);
+      setAnswersByQuestion({});
+      setSubmittedAttempt(null);
+      setSubmitConfirmOpen(false);
+      setQuizStage('taking');
+    } catch (error) {
+      console.error('Could not generate quiz:', error);
+      setQuizError(
+        getApiErrorMessage(
+          error,
+          'Could not generate a quiz from this topic’s materials.',
+        ),
+      );
+    } finally {
+      setGeneratingQuiz(false);
+    }
   };
 
   const handleSelectOption = (questionId, optionKey) => {
@@ -1137,42 +1479,83 @@ export default function LearnStudent() {
     }));
   };
 
-  const handleConfirmSubmitQuiz = () => {
-    let correctCount = 0;
-    const feedbackItems = quizQuestions.map((q, index) => {
-      const selectedKey = answersByQuestion[q.id] || null;
-      const selectedOption = q.options.find((opt) => opt.key === selectedKey);
-      const isCorrect = selectedKey === q.correctKey;
-      if (isCorrect) correctCount += 1;
+  const handleConfirmSubmitQuiz = async () => {
+    const answers = Object.fromEntries(
+      Object.entries(answersByQuestion).filter(
+        ([, answer]) => typeof answer === 'string' && answer.trim(),
+      ).map(([questionId, answer]) => [questionId, answer.trim()]),
+    );
+    const unansweredCount = quizQuestions.filter(
+      (question) => !answers[String(question.id)],
+    ).length;
+    if (unansweredCount > 0) {
+      setQuizError(
+        `Answer all ${quizQuestions.length} questions before submitting. ${unansweredCount} remaining.`,
+      );
+      return;
+    }
 
-      return {
-        id: q.id,
-        number: index + 1,
-        question: q.question,
-        yourAnswerText: selectedOption
-          ? `${selectedOption.key}. ${selectedOption.text}`
-          : 'Not answered',
-        correctAnswerText: q.correctAnswerText,
-        explanation: q.explanation,
-        isCorrect,
-      };
-    });
+    setSubmittingQuiz(true);
+    setQuizError('');
+    try {
+      const response = await axiosInstance.post('/student/quizzes/submit', {
+        topic_id: Number(selectedTopic?.id),
+        type: QUESTION_TYPE_VALUES[questionType],
+        difficulty: difficulty.toLowerCase(),
+        answers,
+      });
+      const resultData = response?.data?.data ?? response?.data;
+      if (typeof resultData?.score !== 'number') {
+        throw new Error('The server did not return a quiz score.');
+      }
+      const feedbackItems = (Array.isArray(resultData.feedback)
+        ? resultData.feedback
+        : []
+      ).map((item, index) => {
+        const question = quizQuestions.find(
+          (quizQuestion) => quizQuestion.id === String(item.quiz_id),
+        );
+        const selectedAnswer = answers[String(item.quiz_id)] || '';
+        const selectedOption = question?.options.find(
+          (option) => option.key.toLowerCase() === selectedAnswer.toLowerCase(),
+        );
+        const correctAnswer = String(item.correct_answer || '');
+        const correctOption = question?.options.find(
+          (option) =>
+            option.key.toLowerCase() === correctAnswer.toLowerCase(),
+        );
 
-    const scorePercent =
-      quizQuestions.length > 0
-        ? Math.round((correctCount / quizQuestions.length) * 100)
-        : 0;
+        return {
+          id: String(item.quiz_id ?? index),
+          number: index + 1,
+          question: item.question || question?.question || '',
+          yourAnswerText: selectedOption
+            ? `${selectedOption.key}. ${selectedOption.text}`
+            : selectedAnswer || 'Not answered',
+          correctAnswerText: correctOption?.text || correctAnswer,
+          explanation: item.explanation || '',
+          isCorrect: Boolean(item.is_correct),
+        };
+      });
 
-    setSubmittedAttempt({
-      scorePercent,
-      correctCount,
-      totalCount: quizQuestions.length,
-      questionType,
-      difficulty,
-      feedbackItems,
-    });
-    setSubmitConfirmOpen(false);
-    setQuizStage('results');
+      setSubmittedAttempt({
+        scorePercent: resultData.score,
+        correctCount: resultData.correct,
+        totalCount: resultData.total,
+        questionType,
+        difficulty,
+        feedbackItems,
+      });
+      setSubmitConfirmOpen(false);
+      setQuizStage('results');
+    } catch (error) {
+      console.error('Could not submit quiz:', error);
+      setQuizError(
+        getApiErrorMessage(error, 'Could not submit this quiz. Please retry.'),
+      );
+    } finally {
+      setSubmittingQuiz(false);
+    }
   };
 
   const handleOpenMaterialPreview = (material, topic) => {
@@ -1180,11 +1563,22 @@ export default function LearnStudent() {
     const fallbackEyebrow = upperType.includes('VIDEO')
       ? 'VIDEO'
       : upperType.includes('POWERPOINT')
-      ? 'POWERPOINT'
-      : upperType || 'PDF';
+        ? 'POWERPOINT'
+        : upperType || 'PDF';
+    const extension = getMaterialFileExtension(material?.type);
+    const fallbackFileName = `material-${material?.id}.${extension}`;
+    const downloadFileName = sanitizeFileName(
+      material?.original_name ||
+        `${material?.title || `material-${material?.id}`}.${extension}`,
+      fallbackFileName,
+    );
 
+    setMaterialError('');
     setSelectedMaterial({
       ...material,
+      materialId: material?.downloadId,
+      topicId: topic?.id,
+      downloadFileName,
       topicTitle: topic?.title || 'Topic overview',
       previewEyebrow: material.previewEyebrow || fallbackEyebrow,
       previewCardTitle: material.previewCardTitle || material.title,
@@ -1193,19 +1587,81 @@ export default function LearnStudent() {
     });
   };
 
+  const handleDownloadMaterial = async (material) => {
+    if (Platform.OS === 'web') {
+      setMaterialError(
+        'Protected material downloads are available in the Android and iOS app.',
+      );
+      return;
+    }
+
+    const baseUrl = axiosInstance.defaults.baseURL;
+    if (!baseUrl || !material?.topicId || !material?.materialId) {
+      setMaterialError('This material is missing its download information.');
+      return;
+    }
+
+    setDownloadingMaterial(true);
+    setMaterialError('');
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) {
+        throw new Error('Your sign-in session has expired. Sign in again.');
+      }
+
+      const downloadUrl =
+        `${baseUrl.replace(/\/+$/, '')}/student/topics/` +
+        `${encodeURIComponent(material.topicId)}/materials/` +
+        `${encodeURIComponent(material.materialId)}/download`;
+      const localFile = await File.downloadFileAsync(
+        downloadUrl,
+        new File(Paths.cache, material.downloadFileName),
+        {
+          headers: { Authorization: `Bearer ${token}` },
+          idempotent: true,
+        },
+      );
+
+      if (!localFile.exists) {
+        throw new Error('The material download did not create a local file.');
+      }
+
+      if (await localFile.canPreview()) {
+        try {
+          await localFile.preview({ title: material.title });
+          return;
+        } catch (previewError) {
+          if (!(await Sharing.isAvailableAsync())) throw previewError;
+        }
+      }
+
+      if (!(await Sharing.isAvailableAsync())) {
+        throw new Error('No app is available to open or share this material.');
+      }
+
+      await Sharing.shareAsync(localFile.uri, {
+        dialogTitle: material.title,
+        mimeType: localFile.type || undefined,
+      });
+    } catch (error) {
+      console.error('Could not download learning material:', error);
+      setMaterialError(
+        getApiErrorMessage(
+          error,
+          error?.message || 'Could not download this material.',
+        ),
+      );
+    } finally {
+      setDownloadingMaterial(false);
+    }
+  };
+
   const handleOpenQrSheet = () => {
-    setQrDownloadPreviewOpen(false);
     setQrModalOpen(true);
   };
 
   const handleCloseQrSheet = () => {
     setQrModalOpen(false);
-    setQrDownloadPreviewOpen(false);
-  };
-
-  const handleDownloadQrCode = () => {
-    setQrModalOpen(false);
-    setQrDownloadPreviewOpen(true);
   };
 
   const openAccountSheet = () => {
@@ -1437,13 +1893,16 @@ export default function LearnStudent() {
       );
     }
 
-    if (activeSyllabus) {
+    if (selectedSubjectId) {
       return (
         <View style={styles.syllabusHeader}>
           <TouchableOpacity
             style={styles.backBtn}
             activeOpacity={0.75}
-            onPress={() => setSelectedSubjectId(null)}
+            onPress={() => {
+              setSelectedSubjectId(null);
+              setRemoteSyllabus(null);
+            }}
           >
             <Ionicons name="chevron-back" size={20} color={colors.text} />
           </TouchableOpacity>
@@ -1505,6 +1964,12 @@ export default function LearnStudent() {
             {selectedMaterial.topicTitle}
           </Text>
 
+          {materialError ? (
+            <View style={styles.noticeBanner}>
+              <Text style={styles.noticeText}>{materialError}</Text>
+            </View>
+          ) : null}
+
           <View style={styles.previewCard}>
             <View style={styles.materialIconBox}>
               <Ionicons
@@ -1520,6 +1985,24 @@ export default function LearnStudent() {
               {selectedMaterial.previewBody}
             </Text>
           </View>
+
+          {selectedMaterial.materialId ? (
+            <TouchableOpacity
+              style={[
+                styles.backToTopicBtn,
+                downloadingMaterial && styles.disabledButton,
+              ]}
+              activeOpacity={0.85}
+              disabled={downloadingMaterial}
+              onPress={() => handleDownloadMaterial(selectedMaterial)}
+            >
+              <Text style={styles.backToTopicBtnText}>
+                {downloadingMaterial
+                  ? 'Downloading material...'
+                  : 'Download and open original file'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
 
           <TouchableOpacity
             style={styles.backToTopicBtn}
@@ -1542,8 +2025,14 @@ export default function LearnStudent() {
           <Text style={styles.topicKicker}>AI QUIZ / CONFIGURE</Text>
           <Text style={styles.topicHeroTitle}>Build your quiz</Text>
           <Text style={styles.topicSubjectSubtitle}>
-            {selectedTopic?.title || 'Interpreting confidence intervals'}
+            {selectedTopic?.title || 'Topic practice quiz'}
           </Text>
+
+          {quizError ? (
+            <View style={styles.noticeBanner}>
+              <Text style={styles.noticeText}>{quizError}</Text>
+            </View>
+          ) : null}
 
           <View style={styles.materialsBannerCard}>
             <View style={styles.bannerTitleRow}>
@@ -1642,30 +2131,38 @@ export default function LearnStudent() {
               })}
             </View>
 
-            <Text style={styles.setupHelperNote}>
-              Try the five-question Multiple Choice demo or preview the other
-              formats. Longer lengths show the setup selection only.
-            </Text>
-
             <TouchableOpacity
               style={styles.generateQuizBtn}
               activeOpacity={0.85}
+              disabled={generatingQuiz}
               onPress={handleGenerateQuiz}
             >
-              <Ionicons name="flash" size={17} color={colors.white} />
-              <Text style={styles.generateQuizBtnText}>Generate Quiz</Text>
+              {generatingQuiz ? (
+                <ActivityIndicator size="small" color={colors.white} />
+              ) : (
+                <Ionicons name="flash" size={17} color={colors.white} />
+              )}
+              <Text style={styles.generateQuizBtnText}>
+                {generatingQuiz ? 'Generating...' : 'Generate Quiz'}
+              </Text>
             </TouchableOpacity>
           </View>
 
           <Text style={styles.sectionBlockTitle}>Recent quiz history</Text>
           <View style={styles.historyList}>
-            {RECENT_QUIZ_HISTORY.map((item) => (
-              <TouchableOpacity
-                key={item.id}
-                style={styles.historyItemCard}
-                activeOpacity={0.85}
-                onPress={handleGenerateQuiz}
-              >
+            {loadingQuizHistory ? (
+              <ActivityIndicator size="small" color={colors.blue} />
+            ) : null}
+            {quizHistoryError ? (
+              <Text style={styles.noticeText}>{quizHistoryError}</Text>
+            ) : null}
+            {!loadingQuizHistory &&
+            !quizHistoryError &&
+            quizHistory.length === 0 ? (
+              <Text style={styles.loaderText}>No quiz attempts yet.</Text>
+            ) : null}
+            {quizHistory.map((item) => (
+              <View key={item.id} style={styles.historyItemCard}>
                 <View style={styles.materialIconBox}>
                   <Ionicons name={item.icon} size={20} color={colors.blue} />
                 </View>
@@ -1673,8 +2170,7 @@ export default function LearnStudent() {
                   <Text style={styles.historyScoreText}>{item.scoreLabel}</Text>
                   <Text style={styles.historyMetaText}>{item.meta}</Text>
                 </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.blue} />
-              </TouchableOpacity>
+              </View>
             ))}
           </View>
         </ScrollView>
@@ -1693,10 +2189,10 @@ export default function LearnStudent() {
           showsVerticalScrollIndicator={false}
         >
           <Text style={styles.topicKicker}>
-            {selectedTopic?.courseCode || 'STAT 204'} / PRACTICE
+            {selectedTopic?.courseCode || 'COURSE'} / PRACTICE
           </Text>
           <Text style={styles.topicHeroTitle}>
-            {selectedTopic?.title || 'Interpreting confidence intervals'}
+            {selectedTopic?.title || 'Topic Quiz'}
           </Text>
           <Text style={styles.quizFormatSubtitle}>
             {questionType}  ·  {difficulty}
@@ -1720,46 +2216,68 @@ export default function LearnStudent() {
 
           <Text style={styles.questionPromptText}>{currentQuestion.question}</Text>
 
-          <View style={styles.optionsList}>
-            {currentQuestion.options.map((opt) => {
-              const isChosen = selectedKey === opt.key;
-              return (
-                <TouchableOpacity
-                  key={opt.key}
-                  style={[
-                    styles.optionCard,
-                    isChosen && styles.optionCardSelected,
-                  ]}
-                  activeOpacity={0.85}
-                  onPress={() => handleSelectOption(currentQuestion.id, opt.key)}
-                >
-                  <View
+          {quizError ? (
+            <View style={styles.noticeBanner}>
+              <Text style={styles.noticeText}>{quizError}</Text>
+            </View>
+          ) : null}
+
+          {currentQuestion.options.length > 0 ? (
+            <View style={styles.optionsList}>
+              {currentQuestion.options.map((opt) => {
+                const isChosen = selectedKey === opt.key;
+                return (
+                  <TouchableOpacity
+                    key={opt.key}
                     style={[
-                      styles.optionLetterBox,
-                      isChosen && styles.optionLetterBoxSelected,
+                      styles.optionCard,
+                      isChosen && styles.optionCardSelected,
                     ]}
+                    activeOpacity={0.85}
+                    onPress={() =>
+                      handleSelectOption(currentQuestion.id, opt.key)
+                    }
                   >
-                    <Text
+                    <View
                       style={[
-                        styles.optionLetterText,
-                        isChosen && styles.optionLetterTextSelected,
+                        styles.optionLetterBox,
+                        isChosen && styles.optionLetterBoxSelected,
                       ]}
                     >
-                      {opt.key}
+                      <Text
+                        style={[
+                          styles.optionLetterText,
+                          isChosen && styles.optionLetterTextSelected,
+                        ]}
+                      >
+                        {opt.key}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.optionBodyText,
+                        isChosen && styles.optionBodyTextSelected,
+                      ]}
+                    >
+                      {opt.text}
                     </Text>
-                  </View>
-                  <Text
-                    style={[
-                      styles.optionBodyText,
-                      isChosen && styles.optionBodyTextSelected,
-                    ]}
-                  >
-                    {opt.text}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : (
+            <TextInput
+              style={styles.answerInput}
+              value={answersByQuestion[currentQuestion.id] || ''}
+              onChangeText={(answer) =>
+                handleSelectOption(currentQuestion.id, answer)
+              }
+              placeholder="Type your answer"
+              placeholderTextColor={colors.muted}
+              autoCapitalize="sentences"
+              returnKeyType="done"
+            />
+          )}
 
           {isFirst ? (
             <TouchableOpacity
@@ -1874,7 +2392,7 @@ export default function LearnStudent() {
             <TouchableOpacity
               style={styles.generateNewQuizBtn}
               activeOpacity={0.85}
-              onPress={() => setQuizStage('setup')}
+              onPress={() => handleStartQuizSetup(selectedTopic)}
             >
               <Text style={styles.generateNewQuizBtnText}>Generate New Quiz</Text>
             </TouchableOpacity>
@@ -1912,6 +2430,11 @@ export default function LearnStudent() {
           contentContainerStyle={styles.syllabusScrollContent}
           showsVerticalScrollIndicator={false}
         >
+          {apiNotice ? (
+            <View style={styles.noticeBanner}>
+              <Text style={styles.noticeText}>{apiNotice}</Text>
+            </View>
+          ) : null}
           <Text style={styles.topicKicker}>
             {selectedTopic.courseCode} / {selectedTopic.weekLabel}
           </Text>
@@ -1970,6 +2493,11 @@ export default function LearnStudent() {
 
           <Text style={styles.sectionBlockTitle}>Learning materials</Text>
           <View style={styles.materialsList}>
+            {selectedTopic.materials.length === 0 ? (
+              <Text style={styles.loaderText}>
+                No learning materials are attached to this topic yet.
+              </Text>
+            ) : null}
             {selectedTopic.materials.map((mat) => (
               <TouchableOpacity
                 key={mat.id}
@@ -1978,7 +2506,11 @@ export default function LearnStudent() {
                 onPress={() => handleOpenMaterialPreview(mat, selectedTopic)}
               >
                 <View style={styles.materialIconBox}>
-                  <Ionicons name={mat.icon} size={20} color={colors.blue} />
+                  <Ionicons
+                    name={mat.icon || 'document-text-outline'}
+                    size={20}
+                    color={colors.blue}
+                  />
                 </View>
                 <View style={styles.materialBody}>
                   <Text style={styles.materialTitle}>{mat.title}</Text>
@@ -2005,113 +2537,136 @@ export default function LearnStudent() {
               activeOpacity={0.85}
               onPress={handleOpenQrSheet}
             >
-              <Text style={styles.qrActionBtnText}>View or download QR code</Text>
+              <Text style={styles.qrActionBtnText}>View QR code</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
       );
     }
 
-    if (activeSyllabus) {
-      return (
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.syllabusScrollContent}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.syllabusHeroCard}>
-            <View style={styles.syllabusHeroTop}>
-              <Text style={styles.syllabusHeroKicker}>
-                {activeSyllabus.code} / SYLLABUS
-              </Text>
-              <TouchableOpacity
-                activeOpacity={0.75}
-                onPress={() => router.replace('/students/scan_student')}
-              >
-                <MaterialCommunityIcons
-                  name="qrcode-scan"
-                  size={22}
-                  color="#CBD5E1"
-                />
-              </TouchableOpacity>
-            </View>
-
-            <Text style={styles.syllabusHeroTitle}>{activeSyllabus.title}</Text>
-            <Text style={styles.syllabusHeroInstructor}>
-              {activeSyllabus.instructor}
-            </Text>
-            <Text style={styles.syllabusHeroMeta}>
-              {activeSyllabus.department}  •  {activeSyllabus.units}
-            </Text>
+    if (selectedSubjectId) {
+      if (loadingSyllabus) {
+        return (
+          <View style={styles.centeredLoader}>
+            <ActivityIndicator size="large" color={colors.blue} />
+            <Text style={styles.loaderText}>Loading syllabus…</Text>
           </View>
+        );
+      }
 
-          <View style={styles.syllabusProgressCard}>
-            <View style={styles.syllabusProgressTop}>
-              <Text style={styles.syllabusProgressLabel}>Subject progress</Text>
-              <View style={styles.percentPill}>
-                <Text style={styles.percentPillText}>
-                  {activeSyllabus.progressPercent}%
-                </Text>
+      if (activeSyllabus) {
+        return (
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={styles.syllabusScrollContent}
+            showsVerticalScrollIndicator={false}
+          >
+            {apiNotice ? (
+              <View style={styles.noticeBanner}>
+                <Text style={styles.noticeText}>{apiNotice}</Text>
               </View>
-            </View>
+            ) : null}
 
-            <View style={styles.progressTrack}>
-              <View
-                style={[
-                  styles.progressFill,
-                  { width: `${activeSyllabus.progressPercent}%` },
-                ]}
-              />
-            </View>
+            <View style={styles.syllabusHeroCard}>
+              <View style={styles.syllabusHeroTop}>
+                <Text style={styles.syllabusHeroKicker}>
+                  {activeSyllabus.code} / SYLLABUS
+                </Text>
+                <TouchableOpacity
+                  activeOpacity={0.75}
+                  onPress={() => router.replace('/students/scan_student')}
+                >
+                  <MaterialCommunityIcons
+                    name="qrcode-scan"
+                    size={22}
+                    color="#CBD5E1"
+                  />
+                </TouchableOpacity>
+              </View>
 
-            <Text style={styles.syllabusProgressSub}>
-              {activeSyllabus.summaryText}
-            </Text>
-          </View>
-
-          {activeSyllabus.weeks.map((week) => (
-            <View key={week.id} style={styles.weekSection}>
-              {week.eyebrow ? (
-                <Text style={styles.weekEyebrow}>{week.eyebrow}</Text>
+              <Text style={styles.syllabusHeroTitle}>{activeSyllabus.title}</Text>
+              <Text style={styles.syllabusHeroInstructor}>
+                {activeSyllabus.instructor}
+              </Text>
+              {activeSyllabus.department || activeSyllabus.units ? (
+                <Text style={styles.syllabusHeroMeta}>
+                  {[activeSyllabus.department, activeSyllabus.units]
+                    .filter(Boolean)
+                    .join('  •  ')}
+                </Text>
               ) : null}
-              <Text style={styles.weekHeading}>{week.heading}</Text>
+            </View>
 
-              <View style={styles.topicList}>
-                {week.topics.map((topic) => (
-                  <TouchableOpacity
-                    key={topic.id}
-                    style={[
-                      styles.topicCard,
-                      topic.locked && styles.topicCardLocked,
-                    ]}
-                    activeOpacity={topic.locked ? 0.95 : 0.85}
-                    onPress={() => handleTopicPress(topic, activeSyllabus)}
-                  >
-                    <View style={styles.topicIconBox}>
+            <View style={styles.syllabusProgressCard}>
+              <View style={styles.syllabusProgressTop}>
+                <Text style={styles.syllabusProgressLabel}>
+                  Subject progress
+                </Text>
+                <View style={styles.percentPill}>
+                  <Text style={styles.percentPillText}>
+                    {activeSyllabus.progressPercent}%
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${activeSyllabus.progressPercent}%` },
+                  ]}
+                />
+              </View>
+
+              <Text style={styles.syllabusProgressSub}>
+                {activeSyllabus.summaryText}
+              </Text>
+            </View>
+
+            {activeSyllabus.weeks.map((week) => (
+              <View key={week.id} style={styles.weekSection}>
+                {week.eyebrow ? (
+                  <Text style={styles.weekEyebrow}>{week.eyebrow}</Text>
+                ) : null}
+                <Text style={styles.weekHeading}>{week.heading}</Text>
+
+                <View style={styles.topicList}>
+                  {week.topics.map((topic) => (
+                    <TouchableOpacity
+                      key={topic.id}
+                      style={[
+                        styles.topicCard,
+                        topic.locked && styles.topicCardLocked,
+                      ]}
+                      activeOpacity={topic.locked ? 0.95 : 0.85}
+                      onPress={() => handleTopicPress(topic, activeSyllabus)}
+                    >
+                      <View style={styles.topicIconBox}>
+                        <Ionicons
+                          name={topic.icon || 'book-outline'}
+                          size={21}
+                          color={colors.blue}
+                        />
+                      </View>
+
+                      <View style={styles.topicBody}>
+                        <Text style={styles.topicTitle}>{topic.title}</Text>
+                        <Text style={styles.topicStatus}>{topic.status}</Text>
+                      </View>
+
                       <Ionicons
-                        name={topic.icon}
-                        size={21}
+                        name="chevron-forward"
+                        size={20}
                         color={colors.blue}
                       />
-                    </View>
-
-                    <View style={styles.topicBody}>
-                      <Text style={styles.topicTitle}>{topic.title}</Text>
-                      <Text style={styles.topicStatus}>{topic.status}</Text>
-                    </View>
-
-                    <Ionicons
-                      name="chevron-forward"
-                      size={20}
-                      color={colors.blue}
-                    />
-                  </TouchableOpacity>
-                ))}
+                    </TouchableOpacity>
+                  ))}
+                </View>
               </View>
-            </View>
-          ))}
-        </ScrollView>
-      );
+            ))}
+          </ScrollView>
+        );
+      }
     }
 
     return (
@@ -2126,7 +2681,26 @@ export default function LearnStudent() {
           Browse your subjects by instructor and pick up where you left off.
         </Text>
 
-        {LEARN_ENTRIES.map((item) => {
+        {loadingLearn ? (
+          <View style={styles.inlineLoader}>
+            <ActivityIndicator size="small" color={colors.blue} />
+            <Text style={styles.loaderText}>Syncing subjects…</Text>
+          </View>
+        ) : null}
+          {!loadingLearn && apiNotice ? (
+            <View style={styles.noticeBanner}>
+              <Text style={styles.noticeText}>{apiNotice}</Text>
+              <TouchableOpacity
+                accessibilityRole="button"
+                onPress={() => setLearnRefreshKey((key) => key + 1)}
+                style={styles.retryButton}
+              >
+                <Text style={styles.retryButtonText}>Try again</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+        {learnEntries.map((item) => {
           if (item.type === 'instructor') {
             return (
               <TouchableOpacity
@@ -2140,7 +2714,9 @@ export default function LearnStudent() {
                 </View>
                 <View style={styles.instructorBody}>
                   <Text style={styles.instructorName}>{item.name}</Text>
-                  <Text style={styles.instructorEmail}>{item.email}</Text>
+                  {item.email ? (
+                    <Text style={styles.instructorEmail}>{item.email}</Text>
+                  ) : null}
                   {item.phone ? (
                     <Text style={styles.instructorPhone}>{item.phone}</Text>
                   ) : null}
@@ -2154,7 +2730,7 @@ export default function LearnStudent() {
               key={item.id}
               style={styles.subjectCard}
               activeOpacity={0.85}
-              onPress={() => handleSubjectPress(item.id)}
+              onPress={() => handleSubjectPress(item)}
             >
               <View style={styles.subjectTop}>
                 <Text style={styles.subjectCode}>{item.code}</Text>
@@ -2204,6 +2780,8 @@ export default function LearnStudent() {
             setSelectedTopic(null);
             setQuizStage(null);
             setSelectedSubjectId(null);
+            setRemoteSyllabus(null);
+            setApiNotice('');
           }}
         >
           <View style={styles.activePill}>
@@ -2264,18 +2842,27 @@ export default function LearnStudent() {
             <Text style={styles.sheetSubtitle}>
               This ends the current attempt and opens the feedback.
             </Text>
+            {quizError ? (
+              <View style={styles.noticeBanner}>
+                <Text style={styles.noticeText}>{quizError}</Text>
+              </View>
+            ) : null}
 
             <TouchableOpacity
               style={styles.primaryButton}
               activeOpacity={0.85}
+              disabled={submittingQuiz}
               onPress={handleConfirmSubmitQuiz}
             >
-              <Text style={styles.primaryButtonText}>Submit Quiz</Text>
+              <Text style={styles.primaryButtonText}>
+                {submittingQuiz ? 'Submitting...' : 'Submit Quiz'}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
               style={[styles.qrActionBtn, styles.buttonSpacing]}
               activeOpacity={0.85}
+              disabled={submittingQuiz}
               onPress={() => setSubmitConfirmOpen(false)}
             >
               <Text style={styles.qrActionBtnText}>Keep reviewing</Text>
@@ -2284,7 +2871,7 @@ export default function LearnStudent() {
         </View>
       </Modal>
 
-      {/* QR Sheet 1: Topic QR code with mock QR */}
+      {/* QR Sheet 1: Topic QR code */}
       <Modal
         visible={qrModalOpen}
         transparent
@@ -2297,49 +2884,23 @@ export default function LearnStudent() {
             <View style={styles.sheetHandle} />
             <Text style={styles.sheetTitle}>Topic QR code</Text>
             <Text style={styles.sheetSubtitle}>
-              {selectedTopic?.qrSubtitle ||
-                'RES 210 · Applied statistics in research · Sample QR'}
+              {selectedTopic?.qrSubtitle || 'Topic QR code'}
             </Text>
 
             <View style={styles.qrMockContainer}>
-              <MockQrCodeMatrix />
+              {selectedTopic?.token ? (
+                <QRCode
+                  value={selectedTopic.token}
+                  size={196}
+                  color="#1E293B"
+                  backgroundColor={colors.white}
+                />
+              ) : (
+                <Text style={styles.noticeText}>
+                  No QR token is available for this topic yet.
+                </Text>
+              )}
             </View>
-
-            <TouchableOpacity
-              style={styles.primaryButton}
-              activeOpacity={0.85}
-              onPress={handleDownloadQrCode}
-            >
-              <Text style={styles.primaryButtonText}>Download QR Code</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[styles.qrActionBtn, styles.buttonSpacing]}
-              activeOpacity={0.85}
-              onPress={handleCloseQrSheet}
-            >
-              <Text style={styles.qrActionBtnText}>Done</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      {/* QR Sheet 2: QR download preview */}
-      <Modal
-        visible={qrDownloadPreviewOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={handleCloseQrSheet}
-      >
-        <View style={styles.modalBackdrop}>
-          <Pressable style={styles.modalDismiss} onPress={handleCloseQrSheet} />
-          <View style={styles.sheetContainer}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.sheetTitle}>QR download preview</Text>
-            <Text style={styles.sheetSubtitle}>
-              In the app, the topic QR is saved as an image. No download is
-              initiated in this prototype.
-            </Text>
 
             <TouchableOpacity
               style={styles.primaryButton}
@@ -2435,6 +2996,55 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
+  },
+  centeredLoader: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  inlineLoader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
+  },
+  loaderText: {
+    fontSize: 13,
+    color: colors.secondary,
+    fontWeight: '600',
+  },
+  noticeBanner: {
+    backgroundColor: colors.amberBg,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  answerInput: {
+    minHeight: 48,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.white,
+    color: colors.text,
+    fontSize: 15,
+    paddingHorizontal: 14,
+    marginBottom: 18,
+  },
+  noticeText: {
+    fontSize: 12,
+    color: colors.amberText,
+    fontWeight: '600',
+  },
+  retryButton: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+  },
+  retryButtonText: {
+    color: colors.blue,
+    fontSize: 13,
+    fontWeight: '800',
   },
   header: {
     flexDirection: 'row',
@@ -2602,6 +3212,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  disabledButton: {
+    opacity: 0.6,
   },
   backToTopicBtnText: {
     fontSize: 14,
@@ -2966,12 +3579,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 11,
   },
-  setupHelperNote: {
-    fontSize: 12,
-    lineHeight: 17,
-    color: colors.secondary,
-    marginTop: 12,
-  },
   generateQuizBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2980,7 +3587,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.blue,
     borderRadius: 14,
     paddingVertical: 13,
-    marginTop: 14,
+    marginTop: 16,
   },
   generateQuizBtnText: {
     fontSize: 14,
@@ -3374,26 +3981,6 @@ const styles = StyleSheet.create({
     paddingVertical: 20,
     marginTop: 10,
     marginBottom: 4,
-  },
-  qrMatrixBox: {
-    backgroundColor: colors.white,
-    padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  qrRow: {
-    flexDirection: 'row',
-  },
-  qrCell: {
-    width: 11,
-    height: 11,
-  },
-  qrCellDark: {
-    backgroundColor: '#1E293B',
-  },
-  qrCellLight: {
-    backgroundColor: colors.white,
   },
   progressTrack: {
     height: 6,
