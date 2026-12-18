@@ -40,7 +40,7 @@ const colors = {
 const initialFilters = {
   yearLevel: 'All year levels',
   status: 'All statuses',
-  sortBy: 'Name Â· A to Z',
+  sortBy: 'Name · A to Z',
 };
 
 const filterFields = [
@@ -57,7 +57,7 @@ const filterFields = [
   {
     key: 'sortBy',
     label: 'Sort by',
-    options: ['Name Â· A to Z', 'Name Â· Z to A', 'Year level'],
+    options: ['Name · A to Z', 'Name · Z to A', 'Year level'],
   },
 ];
 
@@ -76,8 +76,8 @@ function StudentCard({ student, onOpen }) {
         <Text style={styles.studentName}>{student.name}</Text>
         <Text style={styles.studentMeta}>
           {student.studentId}
-          {student.yearLevel ? ` Â· ${student.yearLevel}` : ''}
-          {student.section ? ` Â· Sec ${student.section}` : ''}
+          {student.yearLevel ? ` · ${student.yearLevel}` : ''}
+          {student.section ? ` · Sec ${student.section}` : ''}
         </Text>
         <View style={styles.studentFooter}>
           <View style={[styles.activeBadge, inactive && styles.inactiveBadge]}>
@@ -167,50 +167,55 @@ function FilterSheet({ filters, activeCount, onChange, onReset, onApply, onClose
   const [openField, setOpenField] = useState(null);
 
   return (
-    <View style={styles.filterOverlay}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Close filters"
-        onPress={onClose}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={styles.filterSheet}>
-        <View style={styles.sheetHandle} />
-        <Text style={styles.filterTitle}>Filter students</Text>
-        <Text style={styles.filterDescription}>Narrow the list within your department.</Text>
-        <View style={styles.filterFields}>
-          {filterFields.map((field) => (
-            <FilterField
-              key={field.key}
-              field={field}
-              value={filters[field.key]}
-              open={openField === field.key}
-              onToggle={() => setOpenField(openField === field.key ? null : field.key)}
-              onSelect={(value) => {
-                onChange(field.key, value);
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.filterOverlay}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close filters"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.filterSheet}>
+          <View style={styles.sheetHandle} />
+          <Text style={styles.filterTitle}>Filter students</Text>
+          <Text style={styles.filterDescription}>Narrow the list within your department.</Text>
+          <View style={styles.filterFields}>
+            {filterFields.map((field) => (
+              <FilterField
+                key={field.key}
+                field={field}
+                value={filters[field.key]}
+                open={openField === field.key}
+                onToggle={() => setOpenField(openField === field.key ? null : field.key)}
+                onSelect={(value) => {
+                  onChange(field.key, value);
+                  setOpenField(null);
+                }}
+              />
+            ))}
+          </View>
+          <View style={styles.filterActions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
                 setOpenField(null);
+                onReset();
               }}
-            />
-          ))}
-        </View>
-        <View style={styles.filterActions}>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onReset}
-            style={styles.resetButton}
-          >
-            <Text style={styles.resetButtonText}>Reset</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            onPress={onApply}
-            style={styles.showStudentsButton}
-          >
-            <Text style={styles.showStudentsButtonText}>Show {activeCount} students</Text>
-          </Pressable>
+              style={styles.resetButton}
+            >
+              <Text style={styles.resetButtonText}>Reset</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              onPress={onApply}
+              style={styles.showStudentsButton}
+            >
+              <Text style={styles.showStudentsButtonText}>Show {activeCount} students</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
@@ -280,8 +285,8 @@ function StudentDetailsPage({
           <Text style={styles.profileName}>{student.name}</Text>
           <Text style={styles.profilePlacement}>
             {student.department}
-            {student.yearLevel ? ` Â· ${student.yearLevel}` : ''}
-            {student.section ? ` Â· Sec ${student.section}` : ''}
+            {student.yearLevel ? ` · ${student.yearLevel}` : ''}
+            {student.section ? ` · Sec ${student.section}` : ''}
           </Text>
           {student.schoolYear ? (
             <Text style={styles.profilePlacement}>School year {student.schoolYear}</Text>
@@ -311,8 +316,8 @@ function StudentDetailsPage({
         </View>
         <Text style={styles.semesterLabel}>
           Subjects matching {student.yearLevel || 'the year level'}
-          {student.section ? ` Â· Sec ${student.section}` : ''}
-          {student.schoolYear ? ` Â· AY ${student.schoolYear}` : ''}
+          {student.section ? ` · Sec ${student.section}` : ''}
+          {student.schoolYear ? ` · AY ${student.schoolYear}` : ''}
         </Text>
 
         {enrollmentsLoading ? (
@@ -334,7 +339,7 @@ function StudentDetailsPage({
                 <View style={styles.enrollmentCopy}>
                   <Text style={styles.subjectCode}>
                     {subject.code}
-                    {subject.semester ? ` Â· ${subject.semester}` : ''}
+                    {subject.semester ? ` · ${subject.semester}` : ''}
                   </Text>
                   <Text style={styles.subjectTitle}>{subject.title}</Text>
                   <Text style={styles.subjectInstructor}>{subject.instructor}</Text>
@@ -399,8 +404,8 @@ function EnrollmentPage({
         <Text style={styles.enrollmentStudentName}>{student.name}</Text>
         <Text style={styles.enrollmentSubtitle}>
           Block or restore matching subjects for {student.yearLevel || 'this student'}
-          {student.section ? ` Â· Sec ${student.section}` : ''}
-          {student.schoolYear ? ` Â· AY ${student.schoolYear}` : ''}.
+          {student.section ? ` · Sec ${student.section}` : ''}
+          {student.schoolYear ? ` · AY ${student.schoolYear}` : ''}.
         </Text>
         <View style={styles.subjectSearchField}>
           <Ionicons name="search-outline" size={17} color={colors.secondary} />
@@ -438,7 +443,7 @@ function EnrollmentPage({
                 <View style={styles.availableSubjectCopy}>
                   <Text style={styles.availableSubjectCode}>
                     {subject.code}
-                    {subject.semester ? ` Â· ${subject.semester}` : ''}
+                    {subject.semester ? ` · ${subject.semester}` : ''}
                   </Text>
                   <Text style={styles.availableSubjectName}>{subject.title}</Text>
                   <Text style={styles.availableSubjectInstructor}>{subject.instructor}</Text>
@@ -668,7 +673,7 @@ export default function PcStudents() {
     });
 
     return filtered.sort((first, second) => {
-      if (filters.sortBy === 'Name Â· Z to A') {
+      if (filters.sortBy === 'Name · Z to A') {
         return second.name.localeCompare(first.name);
       }
       if (filters.sortBy === 'Year level') {
@@ -677,6 +682,22 @@ export default function PcStudents() {
       return first.name.localeCompare(second.name);
     });
   }, [filters, search, students]);
+
+  const draftCount = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return students.filter((student) => {
+      const matchesSearch =
+        !query ||
+        student.name.toLowerCase().includes(query) ||
+        student.studentId.toLowerCase().includes(query);
+      const matchesYear =
+        draftFilters.yearLevel === 'All year levels' ||
+        student.yearLevel === draftFilters.yearLevel;
+      const matchesStatus =
+        draftFilters.status === 'All statuses' || student.status === draftFilters.status;
+      return matchesSearch && matchesYear && matchesStatus;
+    }).length;
+  }, [draftFilters, search, students]);
 
   const selectedStudent = students.find((student) => student.id === selectedStudentId);
 
@@ -890,31 +911,10 @@ export default function PcStudents() {
                 />
               </View>
 
-              <View style={styles.actionsRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    setDraftFilters(filters);
-                    setFiltersVisible(true);
-                  }}
-                  style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-                >
-                  <Ionicons name="options-outline" size={16} color={colors.blue} />
-                  <Text style={styles.secondaryButtonText}>
-                    Filters
-                    {filters.yearLevel !== initialFilters.yearLevel ||
-                    filters.status !== initialFilters.status ||
-                    filters.sortBy !== initialFilters.sortBy
-                      ? ' Â· active'
-                      : ''}
-                  </Text>
-                </Pressable>
-              </View>
-
               <View style={styles.listHeading}>
                 <Text style={styles.activeCount}>
                   {loading
-                    ? 'Loading studentsâ€¦'
+                    ? 'Loading students…'
                     : `${visibleStudents.length} of ${students.length} students`}
                 </Text>
                 <Pressable
@@ -937,6 +937,27 @@ export default function PcStudents() {
                 >
                   <Ionicons name="add" size={18} color={colors.white} />
                   <Text style={styles.addButtonText}>Add student</Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.actionsRow}>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setDraftFilters(filters);
+                    setFiltersVisible(true);
+                  }}
+                  style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+                >
+                  <Ionicons name="options-outline" size={16} color={colors.blue} />
+                  <Text style={styles.secondaryButtonText}>
+                    Filters
+                    {filters.yearLevel !== initialFilters.yearLevel ||
+                    filters.status !== initialFilters.status ||
+                    filters.sortBy !== initialFilters.sortBy
+                      ? ' · active'
+                      : ''}
+                  </Text>
                 </Pressable>
               </View>
 
@@ -982,7 +1003,7 @@ export default function PcStudents() {
             {filtersVisible && (
               <FilterSheet
                 filters={draftFilters}
-                activeCount={visibleStudents.length}
+                activeCount={draftCount}
                 onChange={(key, value) =>
                   setDraftFilters((current) => ({ ...current, [key]: value }))
                 }
@@ -1357,6 +1378,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 8,
     marginTop: 8,
+    marginBottom: 9,
   },
   secondaryButton: {
     flex: 1,
@@ -1380,7 +1402,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginTop: 9,
-    marginBottom: 8,
+    marginBottom: 0,
   },
   activeCount: {
     color: colors.secondary,
@@ -1832,10 +1854,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   filterOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(24, 49, 80, 0.3)',
-    zIndex: 5,
   },
   filterSheet: {
     paddingHorizontal: 16,
@@ -1901,11 +1922,12 @@ const styles = StyleSheet.create({
     top: 57,
     left: 0,
     right: 0,
+    zIndex: 20,
+    elevation: 20,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 9,
     backgroundColor: colors.white,
-    elevation: 8,
   },
   filterOption: {
     minHeight: 36,
@@ -2386,4 +2408,3 @@ const styles = StyleSheet.create({
     color: colors.white,
   },
 });
-

@@ -176,42 +176,51 @@ function FilterSheet({ filters, activeCount, onChange, onReset, onApply, onClose
   const [openField, setOpenField] = useState(null);
 
   return (
-    <View style={styles.filterOverlay}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Close filters"
-        onPress={onClose}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={styles.filterSheet}>
-        <View style={styles.sheetHandle} />
-        <Text style={styles.filterTitle}>Filter subjects</Text>
-        <Text style={styles.filterDescription}>Narrow the list within your department.</Text>
-        <View style={styles.filterFields}>
-          {filterFields.map((field) => (
-            <FilterField
-              key={field.key}
-              field={field}
-              value={filters[field.key]}
-              open={openField === field.key}
-              onToggle={() => setOpenField(openField === field.key ? null : field.key)}
-              onSelect={(value) => {
-                onChange(field.key, value);
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.filterOverlay}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close filters"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.filterSheet}>
+          <View style={styles.sheetHandle} />
+          <Text style={styles.filterTitle}>Filter subjects</Text>
+          <Text style={styles.filterDescription}>Narrow the list within your department.</Text>
+          <View style={styles.filterFields}>
+            {filterFields.map((field) => (
+              <FilterField
+                key={field.key}
+                field={field}
+                value={filters[field.key]}
+                open={openField === field.key}
+                onToggle={() => setOpenField(openField === field.key ? null : field.key)}
+                onSelect={(value) => {
+                  onChange(field.key, value);
+                  setOpenField(null);
+                }}
+              />
+            ))}
+          </View>
+          <View style={styles.filterActions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
                 setOpenField(null);
+                onReset();
               }}
-            />
-          ))}
-        </View>
-        <View style={styles.filterActions}>
-          <Pressable accessibilityRole="button" onPress={onReset} style={styles.resetButton}>
-            <Text style={styles.resetButtonText}>Reset</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={onApply} style={styles.showSubjectsButton}>
-            <Text style={styles.showSubjectsButtonText}>Show {activeCount} subjects</Text>
-          </Pressable>
+              style={styles.resetButton}
+            >
+              <Text style={styles.resetButtonText}>Reset</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={onApply} style={styles.showSubjectsButton}>
+              <Text style={styles.showSubjectsButtonText}>Show {activeCount} subjects</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
@@ -622,20 +631,25 @@ export default function PcSubjects() {
 
   const sectionOptions = formValues.yearLevel ? sections : [];
 
-  const visibleSubjects = useMemo(() => {
-    const query = search.trim().toLowerCase();
-    const filtered = subjects.filter((subject) => {
+  const matchesFilters = useCallback(
+    (subject, activeFilters) => {
+      const query = search.trim().toLowerCase();
       const matchesSearch =
         !query ||
         subject.code.toLowerCase().includes(query) ||
         subject.title.toLowerCase().includes(query);
       const assigned = Boolean(subject.instructorId);
       const matchesAssignment =
-        filters.assignment === 'All subjects' ||
-        (filters.assignment === 'Assigned' && assigned) ||
-        (filters.assignment === 'Unassigned' && !assigned);
+        activeFilters.assignment === 'All subjects' ||
+        (activeFilters.assignment === 'Assigned' && assigned) ||
+        (activeFilters.assignment === 'Unassigned' && !assigned);
       return matchesSearch && matchesAssignment;
-    });
+    },
+    [search],
+  );
+
+  const visibleSubjects = useMemo(() => {
+    const filtered = subjects.filter((subject) => matchesFilters(subject, filters));
 
     return filtered.sort((first, second) => {
       if (filters.sortBy === 'Course code · Z to A') {
@@ -646,7 +660,12 @@ export default function PcSubjects() {
       }
       return first.code.localeCompare(second.code);
     });
-  }, [filters, search, subjects]);
+  }, [filters, matchesFilters, subjects]);
+
+  const draftCount = useMemo(
+    () => subjects.filter((subject) => matchesFilters(subject, draftFilters)).length,
+    [draftFilters, matchesFilters, subjects],
+  );
 
   const selectedSubject = subjects.find((subject) => subject.id === selectedId);
 
@@ -886,7 +905,7 @@ export default function PcSubjects() {
             {filtersVisible && (
               <FilterSheet
                 filters={draftFilters}
-                activeCount={visibleSubjects.length}
+                activeCount={draftCount}
                 onChange={(key, value) =>
                   setDraftFilters((current) => ({ ...current, [key]: value }))
                 }
@@ -1496,10 +1515,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   filterOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(24, 49, 80, 0.3)',
-    zIndex: 5,
   },
   filterSheet: {
     paddingHorizontal: 16,
@@ -1565,11 +1583,12 @@ const styles = StyleSheet.create({
     top: 57,
     left: 0,
     right: 0,
+    zIndex: 20,
+    elevation: 20,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 9,
     backgroundColor: colors.white,
-    elevation: 8,
   },
   filterOption: {
     minHeight: 36,
