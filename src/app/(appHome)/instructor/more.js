@@ -50,16 +50,24 @@ export default function More() {
   const [loggingOut, setLoggingOut] = useState(false);
 
   const handleLogOut = async () => {
+    if (loggingOut) return;
     setLoggingOut(true);
     try {
+      // The server logout is best-effort. Local credentials must be removed even
+      // when the network is unavailable or the request takes too long.
       await logoutAPI();
-    } catch {
-      // Proceed with local session cleanup even if the token was already invalid/expired.
-    } finally {
+    } catch (error) {
+      console.warn('Remote instructor logout did not complete:', error?.message);
+    }
+
+    try {
       await AsyncStorage.multiRemove(['token', 'auth_token', 'user']);
-      setLoggingOut(false);
+    } catch (error) {
+      console.error('Could not clear instructor session:', error);
+    } finally {
       setLogoutVisible(false);
       router.replace('/(landing)/login');
+      setLoggingOut(false);
     }
   };
 
