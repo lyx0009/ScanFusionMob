@@ -13,6 +13,6 @@ export const googleLoginAPI = async (idToken) => {
 };
 
 export const logoutAPI = async () => {
-    const res = await axiosInstance.post('/logout');
+    const res = await axiosInstance.post('/logout', null, { timeout: 2000 });
     return res.data;
 }; 

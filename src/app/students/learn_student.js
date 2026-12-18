@@ -1,8 +1,8 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -1077,6 +1077,8 @@ const SYLLABUS_DATA = {
 };
 
 export default function LearnStudent() {
+  const { topicId: requestedTopicId, subjectId: requestedSubjectId } =
+    useLocalSearchParams();
   const [learnEntries, setLearnEntries] = useState([]);
   const [loadingLearn, setLoadingLearn] = useState(true);
   const [loadingSyllabus, setLoadingSyllabus] = useState(false);
@@ -1189,6 +1191,13 @@ export default function LearnStudent() {
     };
   }, [learnRefreshKey]);
 
+  const pendingTopicId = Array.isArray(requestedTopicId)
+    ? requestedTopicId[0]
+    : requestedTopicId;
+  const pendingSubjectId = Array.isArray(requestedSubjectId)
+    ? requestedSubjectId[0]
+    : requestedSubjectId;
+
   const activeSyllabus = useMemo(() => {
     if (!selectedSubjectId) return null;
     if (remoteSyllabus && String(remoteSyllabus.id) === String(selectedSubjectId)) {
@@ -1246,7 +1255,7 @@ export default function LearnStudent() {
     }
   };
 
-  const handleTopicPress = async (topic, syllabus) => {
+  const handleTopicPress = useCallback(async (topic, syllabus) => {
     if (topic.locked) return;
     const resolvedCode = topic.courseCode || syllabus?.code || 'SUBJECT';
     const resolvedWeek = topic.weekLabel || 'WEEK 1';
@@ -1343,7 +1352,76 @@ export default function LearnStudent() {
         ),
       );
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!pendingTopicId || loadingLearn || learnEntries.length === 0) return;
+
+    let isCancelled = false;
+    const openRequestedTopic = async () => {
+      const subjectEntries = learnEntries.filter(
+        (entry) =>
+          entry.type === 'subject' &&
+          (!pendingSubjectId || String(entry.id) === String(pendingSubjectId)),
+      );
+      if (subjectEntries.length === 0) {
+        setApiNotice('The scanned subject is not assigned to your account.');
+        return;
+      }
+
+      setLoadingSyllabus(true);
+      setApiNotice('');
+      try {
+        for (const subjectEntry of subjectEntries) {
+          const response = await axiosInstance.get(
+            `/student/subjects/${encodeURIComponent(subjectEntry.id)}`,
+          );
+          if (isCancelled) return;
+
+          const syllabus = normalizeSyllabus(
+            subjectEntry.id,
+            response?.data,
+            subjectEntry,
+          );
+          const topic = syllabus.weeks
+            .flatMap((week) => week.topics)
+            .find((entry) => String(entry.id) === String(pendingTopicId));
+          if (!topic) continue;
+
+          setRemoteSyllabus(syllabus);
+          setSelectedSubjectId(String(subjectEntry.id));
+          await handleTopicPress(topic, syllabus);
+          return;
+        }
+
+        if (!isCancelled) {
+          setApiNotice('The scanned topic is not available in your subjects.');
+        }
+      } catch (error) {
+        if (isCancelled) return;
+        console.error('Could not open scanned topic:', error);
+        setApiNotice(
+          getApiErrorMessage(
+            error,
+            'Could not open the scanned topic. Please try again.',
+          ),
+        );
+      } finally {
+        if (!isCancelled) setLoadingSyllabus(false);
+      }
+    };
+
+    openRequestedTopic();
+    return () => {
+      isCancelled = true;
+    };
+  }, [
+    pendingTopicId,
+    pendingSubjectId,
+    loadingLearn,
+    learnEntries,
+    handleTopicPress,
+  ]);
 
   const handleStartQuizSetup = (topic) => {
     setSelectedMaterial(null);

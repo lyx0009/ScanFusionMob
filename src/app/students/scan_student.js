@@ -40,6 +40,8 @@ function normalizeScanResult(rawData, responsePayload) {
   return {
     rawValue: String(rawData || ''),
     topicId: topic?.id ?? topic?.topic_id ?? data?.topic_id ?? null,
+    subjectId:
+      topic?.subject_id ?? topic?.subject?.id ?? data?.subject_id ?? data?.subject?.id ?? null,
     title:
       topic?.topic_title ||
       topic?.title ||
@@ -159,28 +161,52 @@ export default function ScanStudent() {
       const response = await axiosInstance.post('/student/scan', {
         token: trimmed,
       });
-      setScannedTopic(normalizeScanResult(trimmed, response.data));
+      const topic = normalizeScanResult(trimmed, response.data);
+      if (!topic.topicId) {
+        scanLockRef.current = false;
+        setScanError('Invalid QR code.');
+        return;
+      }
+      setScannedTopic(topic);
     } catch (error) {
       const responseData = error?.response?.data;
-      const validationErrors =
-        responseData?.errors && typeof responseData.errors === 'object'
-          ? Object.values(responseData.errors)
-              .flat()
-              .filter((message) => typeof message === 'string')
-              .join('\n')
+      const responseMessage =
+        typeof responseData?.message === 'string'
+          ? responseData.message.trim()
           : '';
-      const errorMessage =
-        (typeof responseData?.message === 'string' &&
-          responseData.message.trim()) ||
-        validationErrors ||
-        'The server rejected this QR code. Scan a valid topic QR code and try again.';
+      const messageForMatching = responseMessage.toLowerCase();
+      const status = error?.response?.status;
+      const enrollmentDenied =
+        status === 403 ||
+        messageForMatching.includes('not enrolled') ||
+        messageForMatching.includes('enrollment required');
+      const invalidCode =
+        status === 400 ||
+        status === 404 ||
+        status === 422 ||
+        messageForMatching.includes('invalid qr') ||
+        messageForMatching.includes('invalid token') ||
+        messageForMatching.includes('invalid code');
 
       console.error('QR scan lookup failed:', {
-        status: error?.response?.status,
+        status,
         message: responseData?.message,
         errors: responseData?.errors,
       });
-      setScanError(errorMessage);
+      setScannedTopic(null);
+      setScanError(
+        enrollmentDenied
+          ? 'You are not currently enrolled in this subject.'
+          : invalidCode
+            ? 'Invalid QR code.'
+            : error?.response
+              ? 'The QR code could not be verified right now. Please try again later.'
+              : 'Could not verify this QR code. Check your connection and try again.',
+      );
+      scanLockRef.current = false;
+      setCameraReady(false);
+      setScannerActive(false);
+      return;
     } finally {
       setScanningBusy(false);
     }
@@ -238,14 +264,16 @@ export default function ScanStudent() {
 
   const handleOpenScannedTopic = () => {
     const topicId = scannedTopic?.topicId;
-    if (topicId) {
-      router.push({
-        pathname: '/students/learn_student',
-        params: { topicId: String(topicId) },
-      });
-      return;
-    }
-    router.push('/students/learn_student');
+    if (!topicId) return;
+    router.push({
+      pathname: '/students/learn_student',
+      params: {
+        topicId: String(topicId),
+        ...(scannedTopic?.subjectId != null
+          ? { subjectId: String(scannedTopic.subjectId) }
+          : {}),
+      },
+    });
   };
 
   const handleScanAgain = async () => {
@@ -282,9 +310,7 @@ export default function ScanStudent() {
   const handleConfirmLogout = async () => {
     try {
       setLoggingOut(true);
-      await AsyncStorage.multiRemove(['user', 'token', 'auth_token']).catch(
-        () => null,
-      );
+      await AsyncStorage.multiRemove(['user', 'token', 'auth_token']);
       setLogoutConfirmOpen(false);
       setAccountSheetOpen(false);
       setSignedOut(true);
@@ -404,7 +430,7 @@ export default function ScanStudent() {
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
 
-      {/* Header */}
+      {null}
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <View style={styles.brandMark}>
@@ -430,7 +456,7 @@ export default function ScanStudent() {
         </Pressable>
       </View>
 
-      {/* Content */}
+      {null}
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
@@ -446,7 +472,7 @@ export default function ScanStudent() {
           </View>
         ) : null}
 
-        {/* Scanner Viewport */}
+        {null}
         <View style={styles.viewportCard}>
           <View style={styles.reticleBox}>
             <View style={styles.gridOverlay} pointerEvents="none">
@@ -539,7 +565,7 @@ export default function ScanStudent() {
         </TouchableOpacity>
       </ScrollView>
 
-      {/* Bottom Navigation */}
+      {null}
       <View style={styles.bottomBar}>
         <TouchableOpacity
           style={styles.tabItem}
@@ -587,7 +613,7 @@ export default function ScanStudent() {
         </TouchableOpacity>
       </View>
 
-      {/* Sheet 1: Your account */}
+      {null}
       <Modal
         visible={accountSheetOpen}
         transparent
@@ -631,7 +657,7 @@ export default function ScanStudent() {
         </View>
       </Modal>
 
-      {/* Sheet 2: Log out of ScanFusion? */}
+      {null}
       <Modal
         visible={logoutConfirmOpen}
         transparent
@@ -679,6 +705,495 @@ export default function ScanStudent() {
     </SafeAreaView>
   );
 }
+
+/*
+    setReadingQrImage(true);
+    try {
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 1,
+      });
+      if (result.canceled) return;
+
+      const imageUri = result.assets?.[0]?.uri;
+      if (!imageUri) {
+        throw new Error('The selected image could not be opened.');
+      }
+
+      setScannedTopic(null);
+      const barcodes = await scanFromURLAsync(imageUri, ['qr']);
+      const token = barcodes.find(
+        (barcode) => typeof barcode.data === 'string' && barcode.data.trim(),
+      )?.data;
+
+      if (!token) {
+        setScanError(
+          'No QR code was found in that image. Choose a clear image showing the full QR code.',
+        );
+        return;
+      }
+
+      scanLockRef.current = true;
+      await processScannedCode(token);
+    } catch (error) {
+      console.error('Could not read uploaded QR image:', error);
+      setScanError(
+        error?.message ||
+          'Could not read that image. Choose a different QR code image and try again.',
+      );
+    } finally {
+      setReadingQrImage(false);
+    }
+  };
+
+  const handleBarcodeScanned = ({ data }) => {
+    if (scanLockRef.current || scanningBusy) return;
+    scanLockRef.current = true;
+    processScannedCode(data);
+  };
+
+  const handleOpenScannedTopic = () => {
+    const topicId = scannedTopic?.topicId;
+    if (topicId) {
+      router.push({
+        pathname: '/students/learn_student',
+        params: { topicId: String(topicId) },
+      });
+      return;
+    }
+    router.push('/students/learn_student');
+  };
+
+  const handleScanAgain = async () => {
+    setScannedTopic(null);
+    setScanError('');
+    scanLockRef.current = false;
+    setCameraReady(false);
+    if (!permission?.granted) {
+      const res = await requestPermission();
+      if (!res.granted) return;
+    }
+    setScannerActive(true);
+  };
+
+  const openAccountSheet = () => {
+    setLogoutConfirmOpen(false);
+    setAccountSheetOpen(true);
+  };
+
+  const closeAccountFlow = () => {
+    setAccountSheetOpen(false);
+    setLogoutConfirmOpen(false);
+  };
+
+  const handleOpenLogoutConfirm = () => {
+    setAccountSheetOpen(false);
+    setLogoutConfirmOpen(true);
+  };
+
+  const handleStaySignedIn = () => {
+    setLogoutConfirmOpen(false);
+  };
+
+  const handleConfirmLogout = async () => {
+    try {
+      setLoggingOut(true);
+      await AsyncStorage.multiRemove(['user', 'token', 'auth_token']);
+      setLogoutConfirmOpen(false);
+      setAccountSheetOpen(false);
+      setSignedOut(true);
+    } catch (error) {
+      console.error('Logout error:', error);
+    } finally {
+      setLoggingOut(false);
+    }
+  };
+
+  const handleSignInAgain = () => {
+    setSignedOut(false);
+    router.replace('/login');
+  };
+
+  if (signedOut) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
+
+        <View style={styles.header}>
+          <View style={styles.headerLeft}>
+            <View style={styles.brandMark}>
+              <Ionicons name="scan-outline" size={20} color={colors.white} />
+            </View>
+            <View style={styles.brandCopy}>
+              <Text style={styles.brandName}>ScanFusion</Text>
+              <Text style={styles.brandRole}>STUDENT</Text>
+            </View>
+          </View>
+        </View>
+
+        <ScrollView
+          style={styles.signedOutScroll}
+          contentContainerStyle={styles.signedOutContent}
+          showsVerticalScrollIndicator={false}
+        >
+          <Text style={styles.eyebrow}>SCANFUSION</Text>
+          <Text style={styles.title}>You&apos;re signed out</Text>
+          <Text style={styles.subtitle}>Your learning progress is saved.</Text>
+
+          <View style={styles.signedOutCard}>
+            <View style={styles.checkCircle}>
+              <Ionicons name="checkmark" size={21} color={colors.green} />
+            </View>
+            <Text style={styles.signedOutTitle}>See you soon</Text>
+            <Text style={styles.signedOutText}>
+              Sign in again to explore the student experience again.
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleSignInAgain}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.primaryButtonText}>Sign in again</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  const statusLabel = readingQrImage
+    ? 'Reading QR image…'
+    : scanningBusy
+      ? 'Checking QR code…'
+      : scannerActive
+        ? cameraReady
+          ? 'Point camera at a QR code'
+          : 'Starting camera…'
+        : 'Camera is off';
+
+  if (scannerActive && permission?.granted) {
+    return (
+      <View style={styles.cameraOnlyScreen}>
+        <StatusBar barStyle="light-content" backgroundColor="#000000" />
+        <CameraView
+          style={styles.cameraOnlyPreview}
+          facing="back"
+          barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+          onBarcodeScanned={handleBarcodeScanned}
+          onCameraReady={() => setCameraReady(true)}
+          onMountError={({ message }) => {
+            console.error('Camera preview failed to start:', message);
+            setCameraReady(false);
+            setScannerActive(false);
+            setScanError(`Camera failed to start: ${message}`);
+          }}
+        />
+        <View pointerEvents="box-none" style={styles.cameraOnlyControls}>
+          <Text style={styles.cameraOnlyStatus}>{statusLabel}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Stop camera scanner"
+            onPress={() => {
+              scanLockRef.current = false;
+              setCameraReady(false);
+              setScannerActive(false);
+            }}
+            style={({ pressed }) => [
+              styles.cameraOnlyStopButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.cameraOnlyStopText}>Stop scanner</Text>
+          </Pressable>
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+      <StatusBar barStyle="dark-content" backgroundColor={colors.white} />
+
+      {null}
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <View style={styles.brandMark}>
+            <Ionicons name="scan-outline" size={20} color={colors.white} />
+          </View>
+          <View style={styles.brandCopy}>
+            <Text style={styles.brandName}>ScanFusion</Text>
+            <Text style={styles.brandRole}>STUDENT</Text>
+          </View>
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Open account menu"
+          onPress={openAccountSheet}
+          hitSlop={8}
+          style={({ pressed }) => [
+            styles.profileButton,
+            pressed && styles.pressed,
+          ]}
+        >
+          <Ionicons name="person-outline" size={20} color={colors.text} />
+        </Pressable>
+      </View>
+
+      {null}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        <Text style={styles.eyebrow}>QUICK ACCESS</Text>
+        <Text style={styles.title}>Scan a topic QR</Text>
+        <Text style={styles.subtitle}>Point your camera at a topic QR code</Text>
+
+        {scanError ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>{scanError}</Text>
+          </View>
+        ) : null}
+
+        {null}
+        <View style={styles.viewportCard}>
+          <View style={styles.reticleBox}>
+            <View style={styles.gridOverlay} pointerEvents="none">
+              <View style={styles.gridCols}>
+                {GRID_LINES.map((c) => (
+                  <View key={`c-${c}`} style={styles.vLine} />
+                ))}
+              </View>
+              <View style={styles.gridRows}>
+                {GRID_LINES.map((r) => (
+                  <View key={`r-${r}`} style={styles.hLine} />
+                ))}
+              </View>
+            </View>
+
+            <View style={[styles.corner, styles.topLeft]} />
+            <View style={[styles.corner, styles.topRight]} />
+            <View style={[styles.corner, styles.bottomLeft]} />
+            <View style={[styles.corner, styles.bottomRight]} />
+          </View>
+
+          <View style={styles.statusPill}>
+            <Text style={styles.cameraStatus}>{statusLabel}</Text>
+          </View>
+        </View>
+
+        {scannedTopic ? (
+          <View style={styles.resultCard}>
+            <Text style={styles.resultKicker}>SCANNED RESULT</Text>
+            <Text style={styles.resultTitle}>{scannedTopic.title}</Text>
+            {scannedTopic.subject || scannedTopic.weekLabel ? (
+              <Text style={styles.resultMeta}>
+                {[scannedTopic.subject, scannedTopic.weekLabel]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </Text>
+            ) : null}
+            <Text style={styles.resultRaw} numberOfLines={2}>
+              Code: {scannedTopic.rawValue}
+            </Text>
+
+            <View style={styles.resultActions}>
+              <TouchableOpacity
+                style={styles.resultPrimaryBtn}
+                activeOpacity={0.85}
+                onPress={handleOpenScannedTopic}
+              >
+                <Text style={styles.primaryBtnText}>Open Topic</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.resultSecondaryBtn}
+                activeOpacity={0.85}
+                onPress={handleScanAgain}
+              >
+                <Text style={styles.secondaryBtnText}>Scan again</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : null}
+
+        <TouchableOpacity
+          style={[
+            styles.primaryBtn,
+            (scanningBusy || readingQrImage) && styles.disabledButton,
+          ]}
+          activeOpacity={0.85}
+          disabled={scanningBusy || readingQrImage}
+          onPress={handleToggleScanner}
+        >
+          <Ionicons name="scan-outline" size={18} color={colors.white} />
+          <Text style={styles.primaryBtnText}>
+            {scannerActive ? 'Stop scanner' : 'Start scanner'}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.secondaryBtn,
+            (scanningBusy || readingQrImage) && styles.disabledButton,
+          ]}
+          activeOpacity={0.85}
+          disabled={scanningBusy || readingQrImage}
+          onPress={handleUploadQrImage}
+        >
+          <Ionicons name="image-outline" size={18} color={colors.blue} />
+          <Text style={styles.secondaryBtnText}>
+            {readingQrImage ? 'Reading QR image…' : 'Upload QR image'}
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+
+      {null}
+      <View style={styles.bottomBar}>
+        <TouchableOpacity
+          style={styles.tabItem}
+          activeOpacity={0.75}
+          onPress={() => router.replace('/students/dashboard_student')}
+        >
+          <Ionicons name="home-outline" size={20} color={colors.secondary} />
+          <Text style={styles.tabText}>Home</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.tabItem}
+          activeOpacity={0.75}
+          onPress={() => router.replace('/students/learn_student')}
+        >
+          <Ionicons name="book-outline" size={20} color={colors.secondary} />
+          <Text style={styles.tabText}>Learn</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.tabItem} activeOpacity={1}>
+          <View style={styles.scanActiveWrap}>
+            <View style={styles.scanTabBox}>
+              <Ionicons name="scan" size={20} color={colors.white} />
+            </View>
+          </View>
+          <Text style={styles.activeTabText}>Scan</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.tabItem}
+          activeOpacity={0.75}
+          onPress={() => router.replace('/students/progress_student')}
+        >
+          <Ionicons name="bar-chart-outline" size={20} color={colors.secondary} />
+          <Text style={styles.tabText}>Progress</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.tabItem}
+          activeOpacity={0.75}
+          onPress={() => router.replace('/students/consult_student')}
+        >
+          <Ionicons name="chatbox-outline" size={20} color={colors.secondary} />
+          <Text style={styles.tabText}>Consult</Text>
+        </TouchableOpacity>
+      </View>
+
+      {null}
+      <Modal
+        visible={accountSheetOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={closeAccountFlow}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={styles.modalDismiss} onPress={closeAccountFlow} />
+          <View style={styles.sheetContainer}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Your account</Text>
+
+            <View style={styles.profileCard}>
+              <Text style={styles.profileName}>{accountInfo.fullName}</Text>
+              <Text style={styles.profileEmail}>{accountInfo.email}</Text>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={handleOpenLogoutConfirm}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Logout</Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              onPress={closeAccountFlow}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                styles.buttonSpacing,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Close</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+
+      {null}
+      <Modal
+        visible={logoutConfirmOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={handleStaySignedIn}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={styles.modalDismiss} onPress={handleStaySignedIn} />
+          <View style={styles.sheetContainer}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Log out of ScanFusion?</Text>
+            <Text style={styles.sheetSubtitle}>
+              Your learning progress will be here when you return.
+            </Text>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={loggingOut}
+              onPress={handleConfirmLogout}
+              style={({ pressed }) => [
+                styles.primaryButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.primaryButtonText}>
+                {loggingOut ? 'Logging out...' : 'Log out'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              disabled={loggingOut}
+              onPress={handleStaySignedIn}
+              style={({ pressed }) => [
+                styles.secondaryButton,
+                styles.buttonSpacing,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.secondaryButtonText}>Stay signed in</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}*/
 
 const styles = StyleSheet.create({
   safeArea: {
