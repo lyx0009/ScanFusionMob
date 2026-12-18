@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -146,54 +147,63 @@ function FilterSheet({ fields, filters, matchCount, onChange, onReset, onApply, 
   const [openField, setOpenField] = useState(null);
 
   return (
-    <View style={styles.sheetOverlay}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Close filters"
-        onPress={onClose}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={styles.sheet}>
-        <View style={styles.sheetHandle} />
-        <View style={styles.sheetHeader}>
-          <Text style={styles.sheetTitle}>Filter archive</Text>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Close filters"
-            onPress={onClose}
-            style={styles.sheetCloseButton}
-          >
-            <Ionicons name="close" size={20} color={colors.text} />
-          </Pressable>
-        </View>
-        <Text style={styles.sheetDescription}>
-          Read-only records in your department.
-        </Text>
-        <View style={styles.filterFields}>
-          {fields.map((field) => (
-            <FilterField
-              key={field.key}
-              field={field}
-              value={filters[field.key]}
-              open={openField === field.key}
-              onToggle={() => setOpenField(openField === field.key ? null : field.key)}
-              onSelect={(value) => {
-                onChange(field.key, value);
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.sheetOverlay}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close filters"
+          onPress={onClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.sheet}>
+          <View style={styles.sheetHandle} />
+          <View style={styles.sheetHeader}>
+            <Text style={styles.sheetTitle}>Filter archive</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close filters"
+              onPress={onClose}
+              style={styles.sheetCloseButton}
+            >
+              <Ionicons name="close" size={20} color={colors.text} />
+            </Pressable>
+          </View>
+          <Text style={styles.sheetDescription}>
+            Read-only records in your department.
+          </Text>
+          <View style={styles.filterFields}>
+            {fields.map((field) => (
+              <FilterField
+                key={field.key}
+                field={field}
+                value={filters[field.key]}
+                open={openField === field.key}
+                onToggle={() => setOpenField(openField === field.key ? null : field.key)}
+                onSelect={(value) => {
+                  onChange(field.key, value);
+                  setOpenField(null);
+                }}
+              />
+            ))}
+          </View>
+          <View style={styles.sheetActions}>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
                 setOpenField(null);
+                onReset();
               }}
-            />
-          ))}
-        </View>
-        <View style={styles.sheetActions}>
-          <Pressable accessibilityRole="button" onPress={onReset} style={styles.resetButton}>
-            <Text style={styles.resetButtonText}>Reset</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={onApply} style={styles.applyButton}>
-            <Text style={styles.applyButtonText}>Show {matchCount} records</Text>
-          </Pressable>
+              style={styles.resetButton}
+            >
+              <Text style={styles.resetButtonText}>Reset</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={onApply} style={styles.applyButton}>
+              <Text style={styles.applyButtonText}>Show {matchCount} records</Text>
+            </Pressable>
+          </View>
         </View>
       </View>
-    </View>
+    </Modal>
   );
 }
 
@@ -209,102 +219,109 @@ function ExportSheet({
 }) {
   const [scopeOpen, setScopeOpen] = useState(false);
 
+  const handleClose = () => {
+    setScopeOpen(false);
+    onClose();
+  };
+
   return (
-    <View style={styles.sheetOverlay}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Close export"
-        onPress={onClose}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={styles.exportSheet}>
-        <View style={styles.sheetHandle} />
-        <View style={styles.sheetHeader}>
-          <Text style={styles.sheetTitle}>Export archived students</Text>
+    <Modal visible transparent animationType="fade" onRequestClose={handleClose}>
+      <View style={styles.sheetOverlay}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close export"
+          onPress={handleClose}
+          style={StyleSheet.absoluteFill}
+        />
+        <View style={styles.exportSheet}>
+          <View style={styles.sheetHandle} />
+          <View style={styles.sheetHeader}>
+            <Text style={styles.sheetTitle}>Export archived students</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close export"
+              onPress={handleClose}
+              style={styles.sheetCloseButton}
+            >
+              <Ionicons name="close" size={20} color={colors.text} />
+            </Pressable>
+          </View>
+          <Text style={styles.sheetDescription}>
+            Export the records currently in your archive view. The archive itself stays unchanged.
+          </Text>
+
+          <View style={styles.fileSummary}>
+            <View style={styles.fileSummaryIcon}>
+              <Ionicons name="document-text-outline" size={20} color={colors.blue} />
+            </View>
+            <View style={styles.fileSummaryCopy}>
+              <Text style={styles.fileSummaryName}>archived_students.csv</Text>
+              <Text style={styles.fileSummaryMeta}>{recordCount} records · CSV format</Text>
+            </View>
+          </View>
+
+          <Text style={styles.exportScopeLabel}>Export scope</Text>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Close export"
-            onPress={onClose}
-            style={styles.sheetCloseButton}
+            accessibilityLabel={`Export scope: ${scope}`}
+            accessibilityState={{ expanded: scopeOpen }}
+            onPress={() => setScopeOpen((current) => !current)}
+            style={styles.filterSelect}
           >
-            <Ionicons name="close" size={20} color={colors.text} />
+            <Text style={styles.filterValue}>{scope}</Text>
+            <Ionicons
+              name={scopeOpen ? 'chevron-up' : 'chevron-down'}
+              size={17}
+              color={colors.secondary}
+            />
+          </Pressable>
+          {scopeOpen && (
+            <View style={styles.scopeOptions}>
+              {scopeOptions.map((option) => (
+                <Pressable
+                  key={option}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    onScopeChange(option);
+                    setScopeOpen(false);
+                  }}
+                  style={styles.filterOption}
+                >
+                  <Text style={styles.filterOptionText}>{option}</Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+
+          <Text style={styles.exportNote}>
+            Includes student details, archive date, reason, and program.
+          </Text>
+          <Text style={styles.exportConfidence}>
+            Student data is confidential. Share only with authorized recipients.
+          </Text>
+          {message ? <Text style={styles.exportMessage}>{message}</Text> : null}
+
+          <Pressable
+            accessibilityRole="button"
+            disabled={exporting || recordCount === 0}
+            onPress={onExport}
+            style={({ pressed }) => [
+              styles.exportButton,
+              (pressed || exporting || recordCount === 0) && styles.pressed,
+            ]}
+          >
+            {exporting ? (
+              <ActivityIndicator size="small" color={colors.white} />
+            ) : (
+              <>
+                <Ionicons name="download-outline" size={18} color={colors.white} />
+                <Text style={styles.exportButtonText}>Export and share CSV</Text>
+              </>
+            )}
           </Pressable>
         </View>
-        <Text style={styles.sheetDescription}>
-          Export the records currently in your archive view. The archive itself stays unchanged.
-        </Text>
-
-        <View style={styles.fileSummary}>
-          <View style={styles.fileSummaryIcon}>
-            <Ionicons name="document-text-outline" size={20} color={colors.blue} />
-          </View>
-          <View style={styles.fileSummaryCopy}>
-            <Text style={styles.fileSummaryName}>archived_students.csv</Text>
-            <Text style={styles.fileSummaryMeta}>{recordCount} records · CSV format</Text>
-          </View>
-        </View>
-
-        <Text style={styles.exportScopeLabel}>Export scope</Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Export scope: ${scope}`}
-          accessibilityState={{ expanded: scopeOpen }}
-          onPress={() => setScopeOpen((current) => !current)}
-          style={styles.filterSelect}
-        >
-          <Text style={styles.filterValue}>{scope}</Text>
-          <Ionicons
-            name={scopeOpen ? 'chevron-up' : 'chevron-down'}
-            size={17}
-            color={colors.secondary}
-          />
-        </Pressable>
-        {scopeOpen && (
-          <View style={styles.scopeOptions}>
-            {scopeOptions.map((option) => (
-              <Pressable
-                key={option}
-                accessibilityRole="button"
-                onPress={() => {
-                  onScopeChange(option);
-                  setScopeOpen(false);
-                }}
-                style={styles.filterOption}
-              >
-                <Text style={styles.filterOptionText}>{option}</Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
-
-        <Text style={styles.exportNote}>
-          Includes student details, archive date, reason, and program.
-        </Text>
-        <Text style={styles.exportConfidence}>
-          Student data is confidential. Share only with authorized recipients.
-        </Text>
-        {message ? <Text style={styles.exportMessage}>{message}</Text> : null}
-
-        <Pressable
-          accessibilityRole="button"
-          disabled={exporting || recordCount === 0}
-          onPress={onExport}
-          style={({ pressed }) => [
-            styles.exportButton,
-            (pressed || exporting || recordCount === 0) && styles.pressed,
-          ]}
-        >
-          {exporting ? (
-            <ActivityIndicator size="small" color={colors.white} />
-          ) : (
-            <>
-              <Ionicons name="download-outline" size={18} color={colors.white} />
-              <Text style={styles.exportButtonText}>Export and share CSV</Text>
-            </>
-          )}
-        </Pressable>
       </View>
-    </View>
+    </Modal>
   );
 }
 
@@ -978,10 +995,9 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   sheetOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    flex: 1,
     justifyContent: 'flex-end',
     backgroundColor: 'rgba(24, 49, 80, 0.3)',
-    zIndex: 5,
   },
   sheet: {
     paddingHorizontal: 16,
@@ -1066,8 +1082,8 @@ const styles = StyleSheet.create({
     top: 60,
     left: 0,
     right: 0,
-    zIndex: 10,
-    elevation: 8,
+    zIndex: 20,
+    elevation: 20,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 9,
@@ -1154,7 +1170,8 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     backgroundColor: colors.white,
     marginTop: 4,
-    elevation: 4,
+    zIndex: 20,
+    elevation: 20,
   },
   exportNote: {
     color: colors.secondary,
