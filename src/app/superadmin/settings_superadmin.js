@@ -18,6 +18,7 @@ import {
   getSettingsSummaryAPI,
   updateAcademicDefaultsAPI,
 } from '../../api/Settings/settings_superadmin';
+import { superAdminColors, superAdminIcons, superAdminType } from '../../theme/superadmin';
 
 const SEMESTER_OPTIONS = ['1st Semester', '2nd Semester', 'Summer'];
 let cachedSettingsData = null;
@@ -305,7 +306,7 @@ export default function SettingsSuperadmin() {
               setSyFlowStep(null);
             }}
           >
-            <Ionicons name="chevron-back" size={20} color="#0F172A" />
+            <Ionicons name="chevron-back" size={superAdminIcons.back} color={superAdminColors.text} />
           </TouchableOpacity>
           <View>
             <Text style={styles.subBrandName}>ScanFusion</Text>
@@ -467,7 +468,7 @@ export default function SettingsSuperadmin() {
             activeOpacity={0.75}
             onPress={handleDoneSchoolYearFlow}
           >
-            <Ionicons name="chevron-back" size={20} color="#0F172A" />
+            <Ionicons name="chevron-back" size={superAdminIcons.back} color={superAdminColors.text} />
           </TouchableOpacity>
           <View>
             <Text style={styles.subBrandName}>ScanFusion</Text>
@@ -521,7 +522,7 @@ export default function SettingsSuperadmin() {
             activeOpacity={0.75}
             onPress={() => setSemFlowStep(null)}
           >
-            <Ionicons name="chevron-back" size={20} color="#0F172A" />
+            <Ionicons name="chevron-back" size={superAdminIcons.back} color={superAdminColors.text} />
           </TouchableOpacity>
           <View>
             <Text style={styles.subBrandName}>ScanFusion</Text>
@@ -656,7 +657,7 @@ export default function SettingsSuperadmin() {
             activeOpacity={0.75}
             onPress={handleDoneSemesterFlow}
           >
-            <Ionicons name="chevron-back" size={20} color="#0F172A" />
+            <Ionicons name="chevron-back" size={superAdminIcons.back} color={superAdminColors.text} />
           </TouchableOpacity>
           <View>
             <Text style={styles.subBrandName}>ScanFusion</Text>
@@ -707,11 +708,11 @@ export default function SettingsSuperadmin() {
       <View style={styles.header}>
         <View style={styles.brandGroup}>
           <View style={styles.logoBox}>
-            <MaterialCommunityIcons name="qrcode-scan" size={22} color="#FFFFFF" />
+            <MaterialCommunityIcons name="qrcode-scan" size={superAdminIcons.brand} color="#FFFFFF" />
           </View>
           <View>
             <Text style={styles.brandName}>ScanFusion</Text>
-            <Text style={styles.brandRole}>SUPERADMIN</Text>
+            <Text style={styles.brandRole}>SUPERADMIN WORKSPACE</Text>
           </View>
         </View>
 
@@ -720,7 +721,7 @@ export default function SettingsSuperadmin() {
           activeOpacity={0.75}
           onPress={() => router.navigate('/superadmin/profile_superadmin')}
         >
-          <Ionicons name="person-outline" size={20} color="#1E293B" />
+          <Ionicons name="person-outline" size={superAdminIcons.profile} color={superAdminColors.navy} />
         </TouchableOpacity>
       </View>
 
@@ -733,8 +734,8 @@ export default function SettingsSuperadmin() {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={handleRefresh}
-            colors={['#2D63D8']}
-            tintColor="#2D63D8"
+            colors={[superAdminColors.blue]}
+            tintColor={superAdminColors.blue}
           />
         }
       >
@@ -877,7 +878,7 @@ export default function SettingsSuperadmin() {
           activeOpacity={0.75}
           onPress={() => router.replace('/superadmin/saDashboard')}
         >
-          <Ionicons name="grid-outline" size={20} color="#64748B" />
+          <Ionicons name="grid-outline" size={superAdminIcons.tab} color={superAdminColors.muted} />
           <Text style={styles.tabText}>Dashboard</Text>
         </TouchableOpacity>
 
@@ -886,7 +887,7 @@ export default function SettingsSuperadmin() {
           activeOpacity={0.75}
           onPress={() => router.replace('/superadmin/saManage')}
         >
-          <Ionicons name="options-outline" size={20} color="#64748B" />
+          <Ionicons name="options-outline" size={superAdminIcons.tab} color={superAdminColors.muted} />
           <Text style={styles.tabText}>Manage</Text>
         </TouchableOpacity>
 
@@ -895,13 +896,13 @@ export default function SettingsSuperadmin() {
           activeOpacity={0.75}
           onPress={() => router.replace('/superadmin/archive_superadmin')}
         >
-          <Ionicons name="archive-outline" size={20} color="#64748B" />
+          <Ionicons name="archive-outline" size={superAdminIcons.tab} color={superAdminColors.muted} />
           <Text style={styles.tabText}>Archive</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.tabItem} activeOpacity={1}>
           <View style={styles.activePill}>
-            <Ionicons name="settings-outline" size={20} color="#1D5CE5" />
+            <Ionicons name="settings-outline" size={superAdminIcons.tab} color={superAdminColors.blue} />
           </View>
           <Text style={styles.activeTabText}>Settings</Text>
         </TouchableOpacity>
@@ -913,46 +914,44 @@ export default function SettingsSuperadmin() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F3F7FC',
+    backgroundColor: superAdminColors.background,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: superAdminColors.white,
     paddingHorizontal: 18,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: superAdminColors.border,
   },
   subHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: superAdminColors.white,
     paddingHorizontal: 18,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: superAdminColors.border,
   },
   backBtn: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 12,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: superAdminColors.lightBlue,
     alignItems: 'center',
     justifyContent: 'center',
   },
   subBrandName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
+    color: superAdminColors.text,
+    ...superAdminType.brand,
   },
   subBrandWorkspace: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 0.6,
+    color: superAdminColors.secondary,
+    ...superAdminType.brandCaption,
+    marginTop: 1,
   },
   brandGroup: {
     flexDirection: 'row',
@@ -960,29 +959,27 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   logoBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: '#132440',
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: superAdminColors.navy,
     alignItems: 'center',
     justifyContent: 'center',
   },
   brandName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
+    color: superAdminColors.text,
+    ...superAdminType.brand,
   },
   brandRole: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 0.6,
+    color: superAdminColors.secondary,
+    ...superAdminType.brandCaption,
+    marginTop: 1,
   },
   avatarBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#F1F5F9',
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: superAdminColors.lightBlue,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -990,37 +987,33 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: 18,
-    paddingBottom: 36,
+    paddingHorizontal: 19,
+    paddingTop: 20,
+    paddingBottom: 22,
   },
   editScrollContent: {
-    padding: 18,
+    paddingHorizontal: 19,
+    paddingTop: 20,
     paddingBottom: 104,
   },
   eyebrow: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1D5CE5',
-    letterSpacing: 0.8,
+    color: superAdminColors.blue,
+    ...superAdminType.eyebrow,
     marginBottom: 4,
   },
   title: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginBottom: 6,
+    color: superAdminColors.text,
+    ...superAdminType.title,
+    marginBottom: 3,
   },
   successTitle: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#0F172A',
-    lineHeight: 34,
-    marginBottom: 6,
+    color: superAdminColors.text,
+    ...superAdminType.title,
+    marginBottom: 3,
   },
   subtitle: {
-    fontSize: 14,
-    color: '#475569',
-    lineHeight: 20,
+    color: superAdminColors.secondary,
+    ...superAdminType.subtitle,
     marginBottom: 18,
   },
   card: {
@@ -1058,9 +1051,8 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   cardHeading: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
+    color: superAdminColors.text,
+    ...superAdminType.sectionTitle,
     marginBottom: 14,
   },
   fieldLabel: {
@@ -1340,9 +1332,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
   },
   schoolYearSectionTitle: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
+    color: superAdminColors.text,
+    ...superAdminType.sectionTitle,
     marginTop: 10,
     marginBottom: 10,
   },
@@ -1361,26 +1352,24 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   schoolYearName: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: '#0F172A',
+    color: superAdminColors.text,
+    ...superAdminType.cardTitle,
   },
   schoolYearBadge: {
-    backgroundColor: '#DCFCE7',
-    paddingHorizontal: 10,
+    backgroundColor: superAdminColors.activeBackground,
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 999,
+    borderRadius: 9,
   },
   previousYearBadge: {
-    backgroundColor: '#F1F5F9',
+    backgroundColor: superAdminColors.inactiveBackground,
   },
   schoolYearBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#15803D',
+    ...superAdminType.pill,
+    color: superAdminColors.activeText,
   },
   previousYearBadgeText: {
-    color: '#475569',
+    color: superAdminColors.secondary,
   },
   schoolYearStats: {
     fontSize: 13,
@@ -1407,13 +1396,13 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   tabText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '600',
-    color: '#64748B',
+    color: superAdminColors.muted,
   },
   activeTabText: {
-    fontSize: 11,
+    fontSize: 10,
     fontWeight: '700',
-    color: '#1D5CE5',
+    color: superAdminColors.blue,
   },
 });

@@ -30,11 +30,18 @@ export default function SectionForm({
   const [openPicker, setOpenPicker] = useState('');
   const [validationError, setValidationError] = useState('');
   const isNew = section.isNew;
+
+  // Avoid a second submit if the user double-taps while the request is in
+  // flight. The parent remounts this form on success or failure so retries
+  // always start with a fresh state.
+  const [submitted, setSubmitted] = useState(false);
   const department = departments.find((item) => item.code === departmentCode);
   const canSave =
-    departmentCode && yearLevel && sectionLettersInput.trim().length > 0 && !saving;
+    Boolean(department) && yearLevel && sectionLettersInput.trim().length > 0 && !saving && !submitted;
 
   const save = () => {
+    if (submitted || saving) return;
+
     const letters = sectionLettersInput
       .split(',')
       .map((letter) => letter.trim().toUpperCase())
@@ -67,8 +74,10 @@ export default function SectionForm({
       return;
     }
 
+    setSubmitted(true);
     onSave({
       ...section,
+      departmentId: department.id ?? null,
       departmentCode,
       departmentName: department.name,
       yearLevel: Number(yearLevel),
@@ -80,12 +89,14 @@ export default function SectionForm({
     setDepartmentCode(code);
     setOpenPicker('');
     setValidationError('');
+    setSubmitted(false);
   };
 
   const changeYear = (year) => {
     setYearLevel(String(year));
     setOpenPicker('');
     setValidationError('');
+    setSubmitted(false);
   };
 
   return (
@@ -202,6 +213,7 @@ export default function SectionForm({
             onChangeText={(value) => {
               setSectionLettersInput(value);
               setValidationError('');
+              setSubmitted(false);
             }}
             placeholder="Enter section letters, e.g. A, B, C"
             placeholderTextColor={colors.secondary}
@@ -235,13 +247,13 @@ export default function SectionForm({
       <View style={styles.footer}>
         <Pressable
           accessibilityRole="button"
-          accessibilityState={{ disabled: !canSave }}
-          disabled={!canSave}
+          accessibilityState={{ disabled: !canSave || submitted }}
+          disabled={!canSave || submitted}
           onPress={save}
-          style={[styles.saveButton, !canSave && styles.disabledButton]}
+          style={[styles.saveButton, (!canSave || submitted) && styles.disabledButton]}
         >
           <Text style={styles.saveButtonText}>
-            {isNew ? 'Create section' : 'Save changes'}
+            {saving ? 'Saving…' : isNew ? 'Create section' : 'Save changes'}
           </Text>
         </Pressable>
       </View>

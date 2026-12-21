@@ -10,13 +10,14 @@ import {
   Text,
   View,
 } from 'react-native';
-import { getDepartmentCode, toSectionOptions } from '../../../components/StudentFormFields';
+import { getDepartmentCode, toSectionOptions, yearLevelsMatch } from '../../../components/StudentFormFields';
 import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
 import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
 import axiosInstance from '../../../helpers/axiosInstance';
 import { pickCsvFile } from '../../../helpers/csv';
+import { superAdminIcons, superAdminType } from '../../../theme/superadmin';
 
 const REQUIRED_COLUMNS = [
   'student_id',
@@ -55,7 +56,7 @@ function toList(payload) {
 
 function normalizeYearLevel(value) {
   const key = String(value ?? '').trim().toLowerCase();
-  return YEAR_LEVEL_MAP[key] || String(value ?? '').trim();
+  return YEAR_LEVEL_MAP[key] || '';
 }
 
 function normalizeSection(value) {
@@ -100,8 +101,8 @@ export default function SuperAdminStudentImport() {
     let active = true;
     (async () => {
       const [deptsResult, sectionsResult] = await Promise.allSettled([
-        axiosInstance.get('/admin/departments'),
-        axiosInstance.get('/admin/department-sections'),
+        axiosInstance.get('/admin/departments', { params: { per_page: 100 } }),
+        axiosInstance.get('/admin/department-sections', { params: { per_page: 100 } }),
       ]);
       if (!active) return;
       if (deptsResult.status === 'fulfilled') {
@@ -114,6 +115,10 @@ export default function SuperAdminStudentImport() {
       }
       if (sectionsResult.status === 'fulfilled') {
         setSectionConfigs(toList(sectionsResult.value.data));
+      } else {
+        setReferenceError(
+          'Could not load sections, so section validation was skipped.',
+        );
       }
     })();
     return () => {
@@ -133,6 +138,8 @@ export default function SuperAdminStudentImport() {
   const validateRecords = useCallback(
     (records) => {
       const deptMap = departmentByCode();
+      const seenStudentIds = new Set();
+      const seenEmails = new Set();
       return records.map((record, index) => {
         const rowNumber = index + 2; // account for the header row
         const problems = [];
@@ -147,10 +154,23 @@ export default function SuperAdminStudentImport() {
         if (studentId && !/^\d{10}$/.test(studentId)) {
           problems.push('student_id must be exactly 10 digits');
         }
+        if (studentId && seenStudentIds.has(studentId)) {
+          problems.push(`duplicate student_id "${studentId}" in this file`);
+        }
+        if (studentId) seenStudentIds.add(studentId);
 
         const email = String(record.email ?? '').trim();
         if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
           problems.push('email is not a valid address');
+        }
+        if (email && seenEmails.has(email.toLowerCase())) {
+          problems.push(`duplicate email "${email}" in this file`);
+        }
+        if (email) seenEmails.add(email.toLowerCase());
+
+        const rawYearLevel = String(record.year_level ?? '').trim();
+        if (rawYearLevel && !normalizeYearLevel(rawYearLevel)) {
+          problems.push(`unknown year_level "${rawYearLevel}" (use 1st Year to 4th Year)`);
         }
 
         const departmentCode = String(record.department_code ?? '')
@@ -163,13 +183,15 @@ export default function SuperAdminStudentImport() {
 
         const yearLevel = normalizeYearLevel(record.year_level);
         const section = normalizeSection(record.section);
+        if (section && !/^[A-Z]$/.test(section)) {
+          problems.push('section must be a single letter, e.g. A');
+        }
 
         if (department && yearLevel && section) {
           const config = sectionConfigs.find(
             (item) =>
               Number(getSectionDepartmentId(item)) === Number(department.id) &&
-              String(item?.year_level ?? '').toUpperCase() ===
-              yearLevel.toUpperCase(),
+              yearLevelsMatch(item?.year_level, yearLevel),
           );
           if (!config) {
             problems.push(
@@ -285,7 +307,7 @@ export default function SuperAdminStudentImport() {
 
           <View style={styles.requiredCard}>
             <View style={styles.fileIcon}>
-              <Ionicons name="document-text-outline" size={23} color={colors.blue} />
+              <Ionicons name="document-text-outline" size={superAdminIcons.card} color={colors.blue} />
             </View>
             <Text style={styles.cardTitle}>Required columns</Text>
             <Text style={styles.columns}>{REQUIRED_COLUMNS.join('  ·  ')}</Text>
@@ -324,7 +346,7 @@ export default function SuperAdminStudentImport() {
             <View style={styles.previewCard}>
               <View style={styles.previewHeader}>
                 <View style={styles.fileIconSmall}>
-                  <Ionicons name="document-outline" size={19} color={colors.blue} />
+                  <Ionicons name="document-outline" size={superAdminIcons.more} color={colors.blue} />
                 </View>
                 <View style={styles.previewMeta}>
                   <Text numberOfLines={1} style={styles.previewName}>
@@ -443,24 +465,20 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 19,
     paddingTop: 20,
-    paddingBottom: 24,
+    paddingBottom: 22,
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 11,
-    fontWeight: '800',
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 29,
-    lineHeight: 36,
-    fontWeight: '800',
-    marginTop: 7,
+    ...superAdminType.title,
+    marginTop: 5,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 13,
-    lineHeight: 19,
+    ...superAdminType.subtitle,
     marginTop: 3,
   },
   warning: {
@@ -474,13 +492,13 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 16,
+    borderRadius: 17,
     backgroundColor: colors.white,
     marginTop: 15,
   },
   fileIcon: {
-    width: 42,
-    height: 42,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 12,
@@ -522,7 +540,7 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 16,
+    borderRadius: 17,
     backgroundColor: colors.white,
     marginTop: 14,
   },
@@ -546,7 +564,7 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 16,
+    borderRadius: 17,
     backgroundColor: colors.white,
     marginTop: 14,
   },
@@ -634,7 +652,7 @@ const styles = StyleSheet.create({
   resultCard: {
     padding: 14,
     borderWidth: 1,
-    borderRadius: 16,
+    borderRadius: 17,
     marginTop: 14,
   },
   resultCardOk: {

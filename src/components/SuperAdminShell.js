@@ -1,20 +1,9 @@
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-
-const colors = {
-  background: '#F1F4F9',
-  navy: '#1C3A60',
-  text: '#172A45',
-  secondary: '#68778C',
-  muted: '#7C899A',
-  blue: '#2D63D8',
-  border: '#E1E7EF',
-  lightBlue: '#EAF1FF',
-  white: '#FFFFFF',
-};
+import { superAdminColors as colors, superAdminIcons, superAdminType } from '../theme/superadmin';
 
 const tabs = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid-outline', route: '/superadmin/saDashboard' },
@@ -27,7 +16,7 @@ function NavigationTab({ tab, active }) {
   const content = (
     <>
       <View style={[styles.tabIconWrap, active && styles.activeTabIconWrap]}>
-        <Ionicons name={tab.icon} size={18} color={active ? colors.blue : colors.muted} />
+        <Ionicons name={tab.icon} size={superAdminIcons.tab} color={active ? colors.blue : colors.muted} />
       </View>
       <Text style={[styles.tabLabel, active && styles.activeTabLabel]}>{tab.label}</Text>
     </>
@@ -58,11 +47,15 @@ export default function SuperAdminShell({ activeTab, children }) {
         <View style={styles.topBar}>
           <View style={styles.brand}>
             <View style={styles.brandIcon}>
-              <Ionicons name="scan-outline" size={21} color={colors.white} />
+              <MaterialCommunityIcons
+                name="qrcode-scan"
+                size={superAdminIcons.brand}
+                color={colors.white}
+              />
             </View>
             <View>
               <Text style={styles.brandName}>ScanFusion</Text>
-              <Text style={styles.brandRole}>SUPERADMIN</Text>
+              <Text style={styles.brandRole}>SUPERADMIN WORKSPACE</Text>
             </View>
           </View>
           <Pressable
@@ -71,7 +64,7 @@ export default function SuperAdminShell({ activeTab, children }) {
             onPress={() => router.push('/superadmin/profile_superadmin')}
             style={styles.profileButton}
           >
-            <Ionicons name="person-outline" size={19} color={colors.navy} />
+            <Ionicons name="person-outline" size={superAdminIcons.profile} color={colors.navy} />
           </Pressable>
         </View>
         {children}
@@ -117,15 +110,12 @@ const styles = StyleSheet.create({
   },
   brandName: {
     color: colors.text,
-    fontSize: 15,
-    fontWeight: '800',
+    ...superAdminType.brand,
   },
   brandRole: {
     color: colors.secondary,
-    fontSize: 8,
-    fontWeight: '700',
+    ...superAdminType.brandCaption,
     marginTop: 1,
-    letterSpacing: 0.25,
   },
   profileButton: {
     width: 40,
@@ -162,7 +152,8 @@ const styles = StyleSheet.create({
   },
   tabLabel: {
     color: colors.muted,
-    fontSize: 8,
+    fontSize: 10,
+    fontWeight: '600',
     marginTop: 1,
   },
   activeTabLabel: {

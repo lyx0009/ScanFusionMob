@@ -22,6 +22,7 @@ import {
   restoreStudentAPI,
 } from '../../api/Archive/archive_students';
 import { getSettingsAPI } from '../../api/Settings/settings_superadmin';
+import { superAdminColors, superAdminIcons, superAdminType } from '../../theme/superadmin';
 
 const ARCHIVE_REASON_OPTIONS = [
   'Graduated',
@@ -610,7 +611,7 @@ export default function ArchiveSuperadmin() {
               activeOpacity={0.75}
               onPress={() => setBulkStep(null)}
             >
-              <Ionicons name="chevron-back" size={20} color="#0F172A" />
+              <Ionicons name="chevron-back" size={superAdminIcons.back} color="#0F172A" />
             </TouchableOpacity>
             <View>
               <Text style={styles.brandName}>ScanFusion</Text>
@@ -806,7 +807,7 @@ export default function ArchiveSuperadmin() {
               activeOpacity={0.75}
               onPress={handleDoneBulkSuccess}
             >
-              <Ionicons name="chevron-back" size={20} color="#0F172A" />
+              <Ionicons name="chevron-back" size={superAdminIcons.back} color="#0F172A" />
             </TouchableOpacity>
             <View>
               <Text style={styles.brandName}>ScanFusion</Text>
@@ -860,13 +861,13 @@ export default function ArchiveSuperadmin() {
           <View style={styles.logoBox}>
             <MaterialCommunityIcons
               name="qrcode-scan"
-              size={22}
+              size={superAdminIcons.brand}
               color="#FFFFFF"
             />
           </View>
           <View>
             <Text style={styles.brandName}>ScanFusion</Text>
-            <Text style={styles.brandRole}>SUPERADMIN</Text>
+            <Text style={styles.brandRole}>SUPERADMIN WORKSPACE</Text>
           </View>
         </View>
 
@@ -875,7 +876,7 @@ export default function ArchiveSuperadmin() {
           activeOpacity={0.75}
           onPress={() => router.navigate('/superadmin/profile_superadmin')}
         >
-          <Ionicons name="person-outline" size={20} color="#1E293B" />
+          <Ionicons name="person-outline" size={superAdminIcons.profile} color={superAdminColors.navy} />
         </TouchableOpacity>
       </View>
 
@@ -1273,7 +1274,7 @@ export default function ArchiveSuperadmin() {
                   activeOpacity={0.75}
                   onPress={handleDoneSingleArchive}
                 >
-                  <Ionicons name="chevron-back" size={20} color="#0F172A" />
+                  <Ionicons name="chevron-back" size={superAdminIcons.back} color="#0F172A" />
                 </TouchableOpacity>
                 <View>
                   <Text style={styles.brandName}>ScanFusion</Text>
@@ -1715,7 +1716,7 @@ export default function ArchiveSuperadmin() {
                   activeOpacity={0.75}
                   onPress={handleCloseRestoreModal}
                 >
-                  <Ionicons name="chevron-back" size={20} color="#0F172A" />
+                  <Ionicons name="chevron-back" size={superAdminIcons.back} color="#0F172A" />
                 </TouchableOpacity>
                 <View>
                   <Text style={styles.brandName}>ScanFusion</Text>
@@ -1765,7 +1766,7 @@ export default function ArchiveSuperadmin() {
                 <Text style={styles.eyebrow}>READ-ONLY RECORD</Text>
                 <Text style={styles.title}>Student details</Text>
                 <Text style={styles.subtitle}>
-                  Archived records can't be edited. Restore the student to use
+                  Archived records can&apos;t be edited. Restore the student to use
                   management actions.
                 </Text>
 
@@ -1838,17 +1839,17 @@ export default function ArchiveSuperadmin() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#F3F7FC',
+    backgroundColor: superAdminColors.background,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: superAdminColors.white,
     paddingHorizontal: 18,
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: superAdminColors.border,
   },
   headerLeft: {
     flexDirection: 'row',
@@ -1856,10 +1857,10 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   backBtn: {
-    width: 38,
-    height: 38,
+    width: 40,
+    height: 40,
     borderRadius: 12,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: superAdminColors.lightBlue,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1869,35 +1870,32 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   logoBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: '#132440',
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: superAdminColors.navy,
     alignItems: 'center',
     justifyContent: 'center',
   },
   brandName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: '#0F172A',
+    color: superAdminColors.text,
+    ...superAdminType.brand,
   },
   brandRole: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 0.6,
+    color: superAdminColors.secondary,
+    ...superAdminType.brandCaption,
+    marginTop: 1,
   },
   brandWorkspace: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 0.6,
+    color: superAdminColors.secondary,
+    ...superAdminType.brandCaption,
+    marginTop: 1,
   },
   avatarBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#F1F5F9',
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    backgroundColor: superAdminColors.lightBlue,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1905,37 +1903,33 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    padding: 18,
-    paddingBottom: 36,
+    paddingHorizontal: 19,
+    paddingTop: 20,
+    paddingBottom: 22,
   },
   bulkScrollContent: {
-    padding: 18,
+    paddingHorizontal: 19,
+    paddingTop: 20,
     paddingBottom: 100,
   },
   eyebrow: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1D5CE5',
-    letterSpacing: 0.8,
+    color: superAdminColors.blue,
+    ...superAdminType.eyebrow,
     marginBottom: 4,
   },
   successEyebrow: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#1D5CE5',
-    letterSpacing: 0.8,
+    color: superAdminColors.blue,
+    ...superAdminType.eyebrow,
     marginBottom: 4,
   },
   title: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginBottom: 6,
+    color: superAdminColors.text,
+    ...superAdminType.title,
+    marginBottom: 3,
   },
   subtitle: {
-    fontSize: 14,
-    color: '#475569',
-    lineHeight: 20,
+    color: superAdminColors.secondary,
+    ...superAdminType.subtitle,
   },
   segmentRow: {
     flexDirection: 'row',

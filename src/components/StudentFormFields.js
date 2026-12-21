@@ -51,6 +51,28 @@ export function toSectionOptions(sections) {
     .filter(Boolean);
 }
 
+/** Parse any year-level shape ("1st Year", "Year 1", "1", 1) into 1-4, or null. */
+export function parseYearLevel(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number') {
+    return value >= 1 && value <= 4 ? Math.trunc(value) : null;
+  }
+  const text = String(value).trim().toLowerCase();
+  const wordMap = { first: 1, second: 2, third: 3, fourth: 4 };
+  const word = text.replace(/ year$/, '');
+  if (wordMap[word]) return wordMap[word];
+  const match = text.match(/([1-4])/);
+  return match ? Number(match[1]) : null;
+}
+
+/** Match a stored year_level string (e.g. "1st Year") regardless of its format. */
+export function yearLevelsMatch(stored, value) {
+  const storedNumber = parseYearLevel(stored);
+  const valueNumber = parseYearLevel(value);
+  if (storedNumber && valueNumber) return storedNumber === valueNumber;
+  return String(stored ?? '').trim().toUpperCase() === String(value ?? '').trim().toUpperCase();
+}
+
 export function toSectionCode(sectionValue) {
   return String(sectionValue || '')
     .replace(/^Section\s+/i, '')

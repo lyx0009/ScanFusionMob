@@ -5,8 +5,11 @@ export default function AppHomeLayout() {
     <Stack screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
       <Stack.Screen name="instructor" />
       <Stack.Screen name="programchair/ProgramChairDashboard" />
+      <Stack.Screen name="programchair/PcStudents" />
+      <Stack.Screen name="programchair/PcStudentImport" />
       <Stack.Screen name="programchair/PcArchive" />
       <Stack.Screen name="programchair/PcSubjects" />
+      <Stack.Screen name="programchair/PcSubjectImport" />
       <Stack.Screen name="superadmin/saDashboard" />
       <Stack.Screen name="superadmin/saManage" />
       <Stack.Screen name="superadmin/saDepartments" />
