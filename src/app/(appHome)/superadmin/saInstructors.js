@@ -30,6 +30,7 @@ import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
 import axiosInstance from '../../../helpers/axiosInstance';
+import { superAdminIcons, superAdminType } from '../../../theme/superadmin';
 
 const INSTRUCTOR_TEMPLATE_HEADERS = [
   'first_name',
@@ -60,7 +61,7 @@ function InstructorCard({ instructor, onOpenActions }) {
     <View style={styles.instructorCard}>
       <View style={styles.cardHeader}>
         <View style={styles.avatar}>
-          <Ionicons name="person-outline" size={20} color={colors.blue} />
+          <Ionicons name="person-outline" size={superAdminIcons.card} color={colors.blue} />
         </View>
         <View style={styles.instructorCopy}>
           <Text style={styles.instructorName}>{instructor.name}</Text>
@@ -79,7 +80,7 @@ function InstructorCard({ instructor, onOpenActions }) {
           onPress={() => onOpenActions(instructor)}
           style={styles.moreButton}
         >
-          <Ionicons name="ellipsis-vertical" size={19} color={colors.secondary} />
+          <Ionicons name="ellipsis-horizontal" size={superAdminIcons.more} color={colors.secondary} />
         </Pressable>
       </View>
 
@@ -366,7 +367,7 @@ export default function SuperAdminInstructors() {
 
           <View style={styles.toolbar}>
             <View style={styles.searchBox}>
-              <Ionicons name="search-outline" size={18} color={colors.secondary} />
+              <Ionicons name="search-outline" size={superAdminIcons.search} color={colors.secondary} />
               <TextInput
                 onChangeText={setSearch}
                 placeholder="Search instructors"
@@ -380,7 +381,7 @@ export default function SuperAdminInstructors() {
               onPress={beginAdd}
               style={styles.addButton}
             >
-              <Ionicons name="add" size={18} color={colors.white} />
+              <Ionicons name="add" size={superAdminIcons.action} color={colors.white} />
               <Text style={styles.addButtonText}>Add</Text>
             </Pressable>
           </View>
@@ -391,7 +392,7 @@ export default function SuperAdminInstructors() {
               onPress={() => router.push('/superadmin/saInstructorImport')}
               style={styles.toolButton}
             >
-              <Ionicons name="cloud-upload-outline" size={17} color={colors.blue} />
+              <Ionicons name="cloud-upload-outline" size={superAdminIcons.tool} color={colors.blue} />
               <Text style={styles.toolButtonText}>Import CSV</Text>
             </Pressable>
             <Pressable
@@ -399,7 +400,7 @@ export default function SuperAdminInstructors() {
               onPress={() => setTemplateOpen(true)}
               style={styles.toolButton}
             >
-              <Ionicons name="download-outline" size={17} color={colors.blue} />
+              <Ionicons name="download-outline" size={superAdminIcons.tool} color={colors.blue} />
               <Text style={styles.toolButtonText}>Template</Text>
             </Pressable>
           </View>
@@ -496,25 +497,21 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 19,
-    paddingTop: 22,
-    paddingBottom: 26,
+    paddingTop: 20,
+    paddingBottom: 22,
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 11,
-    fontWeight: '800',
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 31,
-    lineHeight: 39,
-    fontWeight: '800',
-    marginTop: 8,
+    ...superAdminType.title,
+    marginTop: 5,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 14,
-    lineHeight: 20,
+    ...superAdminType.subtitle,
     marginTop: 3,
   },
   toolbar: {
@@ -586,8 +583,7 @@ const styles = StyleSheet.create({
   },
   resultsTitle: {
     color: colors.text,
-    fontSize: 16,
-    fontWeight: '800',
+    ...superAdminType.sectionTitle,
   },
   resultsCount: {
     color: colors.secondary,
@@ -620,13 +616,12 @@ const styles = StyleSheet.create({
   },
   instructorName: {
     color: colors.text,
-    fontSize: 14,
-    fontWeight: '800',
+    ...superAdminType.cardTitle,
   },
   instructorEmail: {
     color: colors.secondary,
-    fontSize: 11,
-    marginTop: 3,
+    ...superAdminType.cardMeta,
+    marginTop: 2,
   },
   statusPill: {
     paddingHorizontal: 8,
@@ -641,8 +636,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.inactiveBackground,
   },
   statusText: {
-    fontSize: 10,
-    fontWeight: '800',
+    ...superAdminType.pill,
   },
   activeText: {
     color: colors.activeText,

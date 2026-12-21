@@ -16,6 +16,7 @@ import StudentWorkflowShell, {
 } from '../../../components/StudentWorkflowShell';
 import axiosInstance from '../../../helpers/axiosInstance';
 import { pickCsvFile } from '../../../helpers/csv';
+import { superAdminIcons, superAdminType } from '../../../theme/superadmin';
 
 const REQUIRED_COLUMNS = ['department_code', 'department_name'];
 
@@ -216,7 +217,7 @@ export default function SuperAdminDepartmentImport() {
             <View style={styles.previewCard}>
               <View style={styles.previewHeader}>
                 <View style={styles.fileIconSmall}>
-                  <Ionicons name="document-outline" size={19} color={colors.blue} />
+                  <Ionicons name="document-outline" size={superAdminIcons.more} color={colors.blue} />
                 </View>
                 <View style={styles.previewMeta}>
                   <Text numberOfLines={1} style={styles.previewName}>
@@ -334,25 +335,21 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 19,
-    paddingTop: 27,
-    paddingBottom: 24,
+    paddingTop: 20,
+    paddingBottom: 22,
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 11,
-    fontWeight: '800',
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 31,
-    lineHeight: 39,
-    fontWeight: '800',
-    marginTop: 11,
+    ...superAdminType.title,
+    marginTop: 5,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 14,
-    lineHeight: 20,
+    ...superAdminType.subtitle,
     marginTop: 3,
   },
   warning: {

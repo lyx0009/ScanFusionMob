@@ -14,6 +14,7 @@ import { router } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { logoutAPI } from '../../api/Login/login';
 import { getCurrentUser } from '../../api/Users/users';
+import { superAdminIcons } from '../../theme/superadmin';
 
 const getProfileDisplayName = (user) => {
   const fullName = user?.name ?? user?.full_name ?? user?.fullName;
@@ -159,7 +160,7 @@ export default function ProfileSuperadmin() {
               activeOpacity={0.75}
               onPress={handleBack}
             >
-              <Ionicons name="chevron-back" size={20} color="#0F172A" />
+              <Ionicons name="chevron-back" size={superAdminIcons.back} color="#0F172A" />
             </TouchableOpacity>
 
             <View>
@@ -218,7 +219,7 @@ export default function ProfileSuperadmin() {
             activeOpacity={0.75}
             onPress={handleBack}
           >
-            <Ionicons name="chevron-back" size={20} color="#0F172A" />
+            <Ionicons name="chevron-back" size={superAdminIcons.back} color="#0F172A" />
           </TouchableOpacity>
 
           <View>

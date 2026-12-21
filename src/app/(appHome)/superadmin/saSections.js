@@ -28,6 +28,7 @@ import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
 import axiosInstance from '../../../helpers/axiosInstance';
+import { superAdminIcons, superAdminType } from '../../../theme/superadmin';
 
 const SECTION_TEMPLATE_HEADERS = [
   'department_code',
@@ -53,7 +54,7 @@ function SectionCard({ section, onOpenActions }) {
     <View style={styles.sectionCard}>
       <View style={styles.cardHeading}>
         <View style={styles.sectionIcon}>
-          <Ionicons name="grid-outline" size={23} color={colors.blue} />
+          <Ionicons name="grid-outline" size={superAdminIcons.card} color={colors.blue} />
         </View>
         <View style={styles.sectionCopy}>
           <Text style={styles.sectionTitle}>
@@ -72,7 +73,7 @@ function SectionCard({ section, onOpenActions }) {
         >
           <Ionicons
             name="ellipsis-horizontal"
-            size={21}
+            size={superAdminIcons.more}
             color={colors.secondary}
           />
         </Pressable>
@@ -108,6 +109,7 @@ export default function SuperAdminSections() {
   const [actionSheetOpen, setActionSheetOpen] = useState(false);
   const [dialogAction, setDialogAction] = useState(null);
   const [templateOpen, setTemplateOpen] = useState(false);
+  const [formKey, setFormKey] = useState(0);
 
   const fetchSections = useCallback(async (isRefresh = false, page = 1) => {
     try {
@@ -117,7 +119,9 @@ export default function SuperAdminSections() {
       setError('');
 
       const [sectionsRes, deptsRes] = await Promise.all([
-        axiosInstance.get('/admin/department-sections', { params: { page } }),
+        axiosInstance.get('/admin/department-sections', {
+          params: { page, per_page: 100 },
+        }),
         axiosInstance.get('/admin/departments', { params: { per_page: 100 } }),
       ]);
 
@@ -176,12 +180,16 @@ export default function SuperAdminSections() {
     setFormMode('add');
     setFormSection({
       id: null,
+      departmentId: null,
       departmentCode: '',
       departmentName: '',
       yearLevel: '',
       sectionLetters: [],
       isNew: true,
     });
+    // Reset the local form state on every open so a previously failed or
+    // cancelled attempt does not leak into the next add/edit session.
+    setFormKey((key) => key + 1);
     setScreen('form');
   };
 
@@ -190,6 +198,7 @@ export default function SuperAdminSections() {
     setFormSection(section);
     setFormMode('edit');
     setActionSheetOpen(false);
+    setFormKey((key) => key + 1);
     setScreen('form');
   };
 
@@ -206,8 +215,14 @@ export default function SuperAdminSections() {
       setFormSection(null);
       setScreen('list');
       await fetchSections(true, 1);
+      Alert.alert(
+        formMode === 'add' ? 'Section added' : 'Section updated',
+        `${updatedSection.departmentCode} Year ${updatedSection.yearLevel} was ${formMode === 'add' ? 'created' : 'saved'}.`,
+      );
     } catch (err) {
       setSaving(false);
+      // Remount the form so the user can retry after a failed save.
+      setFormKey((key) => key + 1);
       Alert.alert('Could not save section', apiErrorMessage(err, 'Try again.'));
     }
   };
@@ -274,6 +289,7 @@ export default function SuperAdminSections() {
       <StudentWorkflowShell onBack={onBackFromForm}>
         <View style={styles.formContainer}>
           <SectionForm
+            key={formKey}
             departments={departments}
             existingSections={sections}
             onDelete={() => openActionDialog(formSection, 'delete')}
@@ -315,7 +331,7 @@ export default function SuperAdminSections() {
           </Text>
 
           <View style={styles.searchBox}>
-            <Ionicons name="search-outline" size={20} color={colors.secondary} />
+            <Ionicons name="search-outline" size={superAdminIcons.search} color={colors.secondary} />
             <TextInput
               onChangeText={setSearch}
               placeholder="Search sections"
@@ -331,7 +347,7 @@ export default function SuperAdminSections() {
               onPress={beginAdd}
               style={styles.addButton}
             >
-              <Ionicons name="add" size={18} color={colors.white} />
+              <Ionicons name="add" size={superAdminIcons.action} color={colors.white} />
               <Text style={styles.addButtonText}>Add</Text>
             </Pressable>
             <Pressable
@@ -435,26 +451,22 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 19,
-    paddingTop: 31,
-    paddingBottom: 26,
+    paddingTop: 20,
+    paddingBottom: 22,
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 12,
-    fontWeight: '800',
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 31,
-    lineHeight: 39,
-    fontWeight: '800',
-    marginTop: 10,
+    ...superAdminType.title,
+    marginTop: 5,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 15,
-    lineHeight: 21,
-    marginTop: 5,
+    ...superAdminType.subtitle,
+    marginTop: 3,
   },
   searchBox: {
     height: 46,
@@ -522,26 +534,26 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   sectionCard: {
-    paddingHorizontal: 14,
-    paddingVertical: 15,
+    paddingHorizontal: 13,
+    paddingVertical: 13,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 20,
+    borderRadius: 17,
     backgroundColor: colors.white,
-    marginBottom: 13,
+    marginBottom: 12,
   },
   cardHeading: {
     flexDirection: 'row',
     alignItems: 'center',
   },
   sectionIcon: {
-    width: 43,
-    height: 43,
+    width: 40,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    borderRadius: 14,
+    borderRadius: 12,
     backgroundColor: colors.lightBlue,
-    marginRight: 9,
+    marginRight: 10,
   },
   sectionCopy: {
     flex: 1,
@@ -549,20 +561,19 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: colors.text,
-    fontSize: 16,
-    fontWeight: '800',
+    ...superAdminType.cardTitle,
   },
   sectionCount: {
     color: colors.secondary,
-    fontSize: 13,
-    marginTop: 3,
+    ...superAdminType.cardMeta,
+    marginTop: 2,
   },
   moreButton: {
-    width: 39,
-    height: 42,
+    width: 34,
+    height: 40,
     alignItems: 'center',
     justifyContent: 'center',
-    marginLeft: 4,
+    marginLeft: 2,
   },
   letterList: {
     flexDirection: 'row',
@@ -585,7 +596,7 @@ const styles = StyleSheet.create({
   },
   updatedText: {
     color: colors.secondary,
-    fontSize: 13,
+    ...superAdminType.cardMeta,
     marginTop: 12,
   },
   emptyState: {

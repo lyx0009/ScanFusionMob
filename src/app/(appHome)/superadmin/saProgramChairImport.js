@@ -14,6 +14,7 @@ import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
 import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
+import { superAdminIcons, superAdminType } from '../../../theme/superadmin';
 import axiosInstance from '../../../helpers/axiosInstance';
 import { pickCsvFile } from '../../../helpers/csv';
 
@@ -253,7 +254,7 @@ export default function SuperAdminProgramChairImport() {
             onPress={() => setTemplateOpen(true)}
             style={styles.templateButton}
           >
-            <Ionicons name="download-outline" size={18} color={colors.blue} />
+            <Ionicons name="download-outline" size={superAdminIcons.tool} color={colors.blue} />
             <Text style={styles.templateButtonText}>
               Download program chairs template
             </Text>
@@ -395,26 +396,22 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 19,
-    paddingTop: 31,
-    paddingBottom: 28,
+    paddingTop: 20,
+    paddingBottom: 22,
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 12,
-    fontWeight: '800',
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 30,
-    lineHeight: 38,
-    fontWeight: '800',
-    marginTop: 11,
+    ...superAdminType.title,
+    marginTop: 5,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 14,
-    lineHeight: 21,
-    marginTop: 4,
+    ...superAdminType.subtitle,
+    marginTop: 3,
   },
   warning: {
     color: '#8B5700',
@@ -427,7 +424,7 @@ const styles = StyleSheet.create({
     padding: 15,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 18,
+    borderRadius: 17,
     backgroundColor: colors.white,
     marginTop: 17,
   },
@@ -480,7 +477,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
-    borderRadius: 13,
+    borderRadius: 12,
     backgroundColor: colors.lightBlue,
     marginTop: 14,
   },
@@ -493,7 +490,7 @@ const styles = StyleSheet.create({
     padding: 15,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 18,
+    borderRadius: 17,
     backgroundColor: colors.white,
     marginTop: 15,
   },

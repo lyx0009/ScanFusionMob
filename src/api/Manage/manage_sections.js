@@ -112,25 +112,35 @@ export async function getAllSectionsAPI() {
 
 export function buildSectionPayload(section) {
   const letters = parseSectionLetters(section.sectionLetters);
+  const departmentId =
+    section.departmentId != null && Number.isFinite(Number(section.departmentId))
+      ? Number(section.departmentId)
+      : null;
+
   return {
-    department_id: section.departmentId != null ? Number(section.departmentId) : null,
+    department_id: departmentId,
     year_level: toBackendYearLevel(section.yearLevel),
     sections: letters.join(','),
   };
 }
 
 export const createSectionAPI = async (section) => {
-  const response = await axiosInstance.post(
-    '/admin/department-sections',
-    buildSectionPayload(section),
-  );
+  const payload = buildSectionPayload(section);
+  if (payload.department_id == null) {
+    delete payload.department_id;
+  }
+  const response = await axiosInstance.post('/admin/department-sections', payload);
   return normalizeSection(response.data?.data ?? response.data);
 };
 
 export const updateSectionAPI = async (section) => {
+  const payload = buildSectionPayload(section);
+  if (payload.department_id == null) {
+    delete payload.department_id;
+  }
   const response = await axiosInstance.put(
     `/admin/department-sections/${section.id}`,
-    buildSectionPayload(section),
+    payload,
   );
   return normalizeSection(response.data?.data ?? response.data);
 };

@@ -10,6 +10,9 @@ import {
   View,
 } from 'react-native';
 import SuperAdminShell from '../../../components/SuperAdminShell';
+import { superAdminColors, superAdminIcons, superAdminType } from '../../../theme/superadmin';
+
+const colors = superAdminColors;
 
 const directories = [
   {
@@ -53,7 +56,7 @@ function DirectoryCard({ directory }) {
   return (
     <View style={styles.directoryCard}>
       <View style={styles.directoryIcon}>
-        <DirectoryIcon name={directory.icon} size={21} color={colors.blue} />
+        <DirectoryIcon name={directory.icon} size={superAdminIcons.card} color={colors.blue} />
       </View>
       <View style={styles.directoryCopy}>
         <Text style={styles.directoryTitle}>{directory.title}</Text>
@@ -66,20 +69,11 @@ function DirectoryCard({ directory }) {
         onPress={() => router.push(directory.route)}
         style={styles.directoryArrow}
       >
-        <Ionicons name="chevron-forward" size={20} color={colors.secondary} />
+        <Ionicons name="chevron-forward" size={superAdminIcons.chevron} color={colors.secondary} />
       </Pressable>
     </View>
   );
 }
-
-const colors = {
-  text: '#172A45',
-  secondary: '#586F8C',
-  blue: '#2D63FF',
-  border: '#DCE6F2',
-  lightBlue: '#E8F0FF',
-  white: '#FFFFFF',
-};
 
 export default function SuperAdminManage() {
   const [refreshing, setRefreshing] = useState(false);
@@ -138,21 +132,16 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 32,
-    lineHeight: 38,
-    fontWeight: '800',
+    ...superAdminType.title,
     marginTop: 5,
   },
   description: {
     color: colors.secondary,
-    fontSize: 14,
-    lineHeight: 20,
+    ...superAdminType.subtitle,
     marginTop: 3,
   },
   directoryNotice: {
@@ -212,8 +201,7 @@ const styles = StyleSheet.create({
   },
   directoryTitle: {
     color: colors.text,
-    fontSize: 15,
-    fontWeight: '800',
+    ...superAdminType.cardTitle,
   },
   directoryDescription: {
     color: colors.secondary,

@@ -23,6 +23,7 @@ import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
 import axiosInstance from '../../../helpers/axiosInstance';
+import { superAdminIcons, superAdminType } from '../../../theme/superadmin';
 
 const initialFilters = {
   department: 'All departments',
@@ -90,7 +91,7 @@ function StudentCard({ student, onMore }) {
     <View style={styles.studentCard}>
       <View style={styles.studentTopRow}>
         <View style={styles.studentIcon}>
-          <MaterialCommunityIcons name="school-outline" size={23} color={colors.blue} />
+          <MaterialCommunityIcons name="school-outline" size={superAdminIcons.card} color={colors.blue} />
         </View>
         <View style={styles.studentIdentity}>
           <Text style={styles.studentName}>{student.name}</Text>
@@ -102,7 +103,7 @@ function StudentCard({ student, onMore }) {
           onPress={onMore}
           style={styles.moreButton}
         >
-          <Ionicons name="ellipsis-horizontal" size={20} color={colors.secondary} />
+          <Ionicons name="ellipsis-horizontal" size={superAdminIcons.more} color={colors.secondary} />
         </Pressable>
       </View>
       <View style={[styles.statusBadge, isActive ? styles.activeBadge : styles.inactiveBadge]}>
@@ -320,7 +321,7 @@ export default function SuperAdminStudents() {
 
             <View style={styles.searchRow}>
               <View style={styles.searchField}>
-                <Ionicons name="search-outline" size={20} color={colors.secondary} />
+                <Ionicons name="search-outline" size={superAdminIcons.search} color={colors.secondary} />
                 <TextInput
                   accessibilityLabel="Search students"
                   autoCapitalize="none"
@@ -340,7 +341,7 @@ export default function SuperAdminStudents() {
                 style={styles.filterButton}
               >
                 <Text style={styles.filterButtonText}>Filters</Text>
-                <Ionicons name="options-outline" size={17} color={colors.blue} />
+                <Ionicons name="options-outline" size={superAdminIcons.tool} color={colors.blue} />
               </Pressable>
             </View>
 
@@ -475,19 +476,16 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 11,
-    fontWeight: '800',
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 31,
-    lineHeight: 38,
-    fontWeight: '800',
+    ...superAdminType.title,
     marginTop: 5,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 13,
+    ...superAdminType.subtitle,
     marginTop: 3,
   },
   searchRow: {
@@ -614,12 +612,11 @@ const styles = StyleSheet.create({
   },
   studentName: {
     color: colors.text,
-    fontSize: 15,
-    fontWeight: '800',
+    ...superAdminType.cardTitle,
   },
   studentId: {
     color: colors.secondary,
-    fontSize: 12,
+    ...superAdminType.cardMeta,
     marginTop: 2,
   },
   moreButton: {
@@ -630,9 +627,9 @@ const styles = StyleSheet.create({
   },
   statusBadge: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 14,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 9,
     marginTop: 10,
   },
   activeBadge: {
@@ -642,8 +639,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.inactiveBackground,
   },
   statusText: {
-    fontSize: 12,
-    fontWeight: '700',
+    ...superAdminType.pill,
   },
   activeText: {
     color: colors.activeText,
@@ -659,11 +655,11 @@ const styles = StyleSheet.create({
   },
   studentEmail: {
     color: colors.secondary,
-    fontSize: 12,
+    ...superAdminType.cardMeta,
   },
   studentPlacement: {
     color: colors.secondary,
-    fontSize: 12,
+    ...superAdminType.cardMeta,
     marginTop: 8,
   },
   loaderBox: {
