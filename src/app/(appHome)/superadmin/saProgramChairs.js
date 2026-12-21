@@ -25,6 +25,7 @@ import ProgramChairDeleteDialog from '../../../components/ProgramChairDeleteDial
 import ProgramChairForm from '../../../components/ProgramChairForm';
 import StudentTemplateSheet from '../../../components/StudentTemplateSheet';
 import axiosInstance from '../../../helpers/axiosInstance';
+import { superAdminColors, superAdminIcons, superAdminType } from '../../../theme/superadmin';
 
 const PROGRAM_CHAIR_TEMPLATE_HEADERS = [
   'first_name',
@@ -40,18 +41,8 @@ const PROGRAM_CHAIR_TEMPLATE_ROWS = [
 ];
 
 const colors = {
-  navy: '#1C3A60',
-  text: '#172A45',
-  secondary: '#586F8C',
-  muted: '#7C899A',
+  ...superAdminColors,
   mutedBlue: '#6E88B2',
-  blue: '#2D63FF',
-  border: '#DCE6F2',
-  lightBlue: '#E8F0FF',
-  white: '#FFFFFF',
-  background: '#F7F9FC',
-  activeBackground: '#DCFCE7',
-  activeText: '#15803D',
 };
 
 function apiErrorMessage(err, fallback) {
@@ -73,7 +64,7 @@ function ProgramChairCard({ chair, onEdit }) {
     >
       <View style={styles.cardHeading}>
         <View style={styles.chairIcon}>
-          <Ionicons name="shield-checkmark-outline" size={20} color={colors.blue} />
+          <Ionicons name="shield-checkmark-outline" size={superAdminIcons.card} color={colors.blue} />
         </View>
         <View style={styles.chairCopy}>
           <Text style={styles.chairName}>{chair.name}</Text>
@@ -81,7 +72,7 @@ function ProgramChairCard({ chair, onEdit }) {
             {chair.email}
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={19} color={colors.secondary} />
+        <Ionicons name="chevron-forward" size={superAdminIcons.chevron} color={colors.secondary} />
       </View>
 
       <Text style={styles.departmentText}>
@@ -279,7 +270,7 @@ export default function SuperAdminProgramChairs() {
           onPress={handleBackPress}
           style={styles.backButton}
         >
-          <Ionicons name="chevron-back" size={19} color={colors.text} />
+          <Ionicons name="chevron-back" size={superAdminIcons.back} color={colors.text} />
         </Pressable>
         <View style={styles.headerCopy}>
           <Text style={styles.brandTitle}>ScanFusion</Text>
@@ -328,7 +319,7 @@ export default function SuperAdminProgramChairs() {
             </Text>
 
             <View style={styles.searchBox}>
-              <Ionicons name="search-outline" size={19} color={colors.secondary} />
+              <Ionicons name="search-outline" size={superAdminIcons.search} color={colors.secondary} />
               <TextInput
                 onChangeText={setSearch}
                 placeholder="Search program chairs"
@@ -344,7 +335,7 @@ export default function SuperAdminProgramChairs() {
                 onPress={beginAdd}
                 style={styles.addButton}
               >
-                <Ionicons name="add" size={17} color={colors.white} />
+                <Ionicons name="add" size={superAdminIcons.action} color={colors.white} />
                 <Text style={styles.addButtonText}>Add</Text>
               </Pressable>
               <Pressable
@@ -438,15 +429,15 @@ const styles = StyleSheet.create({
   topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 19,
-    paddingVertical: 10,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
     backgroundColor: colors.white,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
   backButton: {
-    width: 36,
-    height: 36,
+    width: 40,
+    height: 40,
     borderRadius: 12,
     backgroundColor: colors.lightBlue,
     alignItems: 'center',
@@ -458,15 +449,11 @@ const styles = StyleSheet.create({
   },
   brandTitle: {
     color: colors.text,
-    fontSize: 16,
-    fontWeight: '800',
-    lineHeight: 20,
+    ...superAdminType.brand,
   },
   workspaceSubtitle: {
     color: colors.secondary,
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 0.4,
+    ...superAdminType.brandCaption,
     marginTop: 1,
   },
   listBody: {
@@ -477,26 +464,21 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 19,
-    paddingTop: 16,
+    paddingTop: 20,
     paddingBottom: 22,
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 11,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 28,
-    lineHeight: 34,
-    fontWeight: '800',
-    marginTop: 4,
+    ...superAdminType.title,
+    marginTop: 5,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 13,
-    lineHeight: 18,
+    ...superAdminType.subtitle,
     marginTop: 3,
   },
   searchBox: {
@@ -595,12 +577,11 @@ const styles = StyleSheet.create({
   },
   chairName: {
     color: colors.text,
-    fontSize: 15,
-    fontWeight: '800',
+    ...superAdminType.cardTitle,
   },
   chairEmail: {
     color: colors.secondary,
-    fontSize: 12,
+    ...superAdminType.cardMeta,
     marginTop: 2,
   },
   departmentText: {
@@ -637,8 +618,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
   },
   statusText: {
-    fontSize: 10,
-    fontWeight: '800',
+    ...superAdminType.pill,
   },
   activeText: {
     color: colors.activeText,

@@ -20,6 +20,7 @@ import StudentWorkflowShell, {
   studentTheme as colors,
 } from '../../../components/StudentWorkflowShell';
 import axiosInstance from '../../../helpers/axiosInstance';
+import { superAdminIcons, superAdminType } from '../../../theme/superadmin';
 
 const DEPARTMENT_TEMPLATE_HEADERS = ['department_code', 'department_name'];
 const DEPARTMENT_TEMPLATE_ROWS = [
@@ -100,7 +101,7 @@ function DepartmentCard({ department, onMore }) {
     <View style={styles.departmentCard}>
       <View style={styles.departmentTopRow}>
         <View style={styles.departmentIcon}>
-          <Ionicons name="business-outline" size={22} color={colors.blue} />
+          <Ionicons name="business-outline" size={superAdminIcons.card} color={colors.blue} />
         </View>
         <View style={styles.departmentCopy}>
           <Text style={styles.departmentName}>{department.name}</Text>
@@ -112,7 +113,7 @@ function DepartmentCard({ department, onMore }) {
           onPress={onMore}
           style={styles.moreButton}
         >
-          <Ionicons name="ellipsis-horizontal" size={20} color={colors.secondary} />
+          <Ionicons name="ellipsis-horizontal" size={superAdminIcons.more} color={colors.secondary} />
         </Pressable>
       </View>
       <View style={styles.divider} />
@@ -401,7 +402,7 @@ export default function SuperAdminDepartments() {
             </Text>
 
             <View style={styles.searchField}>
-              <Ionicons name="search-outline" size={21} color={colors.secondary} />
+              <Ionicons name="search-outline" size={superAdminIcons.search} color={colors.secondary} />
               <TextInput
                 accessibilityLabel="Search departments"
                 autoCapitalize="none"
@@ -512,25 +513,21 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 19,
-    paddingTop: 27,
+    paddingTop: 20,
     paddingBottom: 22,
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 11,
-    fontWeight: '800',
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 31,
-    lineHeight: 39,
-    fontWeight: '800',
-    marginTop: 11,
+    ...superAdminType.title,
+    marginTop: 5,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 14,
-    lineHeight: 20,
+    ...superAdminType.subtitle,
     marginTop: 3,
   },
   searchField: {
@@ -586,7 +583,8 @@ const styles = StyleSheet.create({
   },
   templateButton: {
     height: 44,
-    paddingHorizontal: 3,
+    paddingHorizontal: 8,
+    alignItems: 'center',
     justifyContent: 'center',
   },
   templateButtonText: {
@@ -624,9 +622,7 @@ const styles = StyleSheet.create({
   },
   departmentName: {
     color: colors.text,
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '800',
+    ...superAdminType.cardTitle,
   },
   departmentCode: {
     color: colors.secondary,

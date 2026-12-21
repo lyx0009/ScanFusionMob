@@ -943,6 +943,14 @@ export default function PcStudents() {
               <View style={styles.actionsRow}>
                 <Pressable
                   accessibilityRole="button"
+                  onPress={() => router.push('/programchair/PcStudentImport')}
+                  style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
+                >
+                  <Ionicons name="cloud-upload-outline" size={16} color={colors.blue} />
+                  <Text style={styles.secondaryButtonText}>Import CSV</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
                   onPress={() => {
                     setDraftFilters(filters);
                     setFiltersVisible(true);

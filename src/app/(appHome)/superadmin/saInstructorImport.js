@@ -16,6 +16,7 @@ import StudentWorkflowShell, {
 } from '../../../components/StudentWorkflowShell';
 import axiosInstance from '../../../helpers/axiosInstance';
 import { pickCsvFile } from '../../../helpers/csv';
+import { superAdminIcons, superAdminType } from '../../../theme/superadmin';
 
 const REQUIRED_COLUMNS = [
   'first_name',
@@ -226,7 +227,7 @@ export default function SuperAdminInstructorImport() {
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeading}>
               <View style={styles.headingIcon}>
-                <Ionicons name="list-outline" size={19} color={colors.blue} />
+                <Ionicons name="list-outline" size={superAdminIcons.more} color={colors.blue} />
               </View>
               <View style={styles.headingCopy}>
                 <Text style={styles.cardTitle}>Required columns</Text>
@@ -258,7 +259,7 @@ export default function SuperAdminInstructorImport() {
           <View style={styles.sectionCard}>
             <View style={styles.sectionHeading}>
               <View style={styles.headingIcon}>
-                <Ionicons name="cloud-upload-outline" size={19} color={colors.blue} />
+                <Ionicons name="cloud-upload-outline" size={superAdminIcons.more} color={colors.blue} />
               </View>
               <View style={styles.headingCopy}>
                 <Text style={styles.cardTitle}>Choose a CSV file</Text>
@@ -395,26 +396,22 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 19,
-    paddingTop: 24,
-    paddingBottom: 28,
+    paddingTop: 20,
+    paddingBottom: 22,
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 11,
-    fontWeight: '800',
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 30,
-    lineHeight: 38,
-    fontWeight: '800',
-    marginTop: 8,
+    ...superAdminType.title,
+    marginTop: 5,
   },
   subtitle: {
     color: colors.secondary,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 4,
+    ...superAdminType.subtitle,
+    marginTop: 3,
   },
   warning: {
     color: '#8B5700',

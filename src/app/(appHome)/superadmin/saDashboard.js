@@ -16,18 +16,11 @@ import ProgramChairDeleteDialog from '../../../components/ProgramChairDeleteDial
 import ProgramChairForm from '../../../components/ProgramChairForm';
 import SuperAdminShell from '../../../components/SuperAdminShell';
 import axiosInstance from '../../../helpers/axiosInstance';
+import { superAdminColors, superAdminIcons, superAdminType } from '../../../theme/superadmin';
 
 const colors = {
-  navy: '#1C3A60',
-  text: '#172A45',
-  secondary: '#586F8C',
-  muted: '#7C899A',
+  ...superAdminColors,
   mutedBlue: '#6E88B2',
-  blue: '#2D63FF',
-  border: '#DCE6F2',
-  lightBlue: '#E8F0FF',
-  white: '#FFFFFF',
-  background: '#F7F9FC',
 };
 
 function toList(payload) {
@@ -126,7 +119,7 @@ function formatChairItem(chair, index) {
 function MetricCard({ icon, value, label }) {
   return (
     <View style={styles.metricCard}>
-      <Ionicons name={icon} size={21} color={colors.blue} />
+      <Ionicons name={icon} size={superAdminIcons.card} color={colors.blue} />
       <Text style={styles.metricValue}>{value}</Text>
       <Text style={styles.metricLabel}>{label}</Text>
     </View>
@@ -145,13 +138,13 @@ function ProgramChairCard({ chair, onPress }) {
     >
       <View style={styles.chairMain}>
         <View style={styles.chairIcon}>
-          <Ionicons name="shield-checkmark-outline" size={21} color={colors.blue} />
+          <Ionicons name="shield-checkmark-outline" size={superAdminIcons.card} color={colors.blue} />
         </View>
         <View style={styles.chairIdentity}>
           <Text style={styles.chairName}>{chair.name}</Text>
           <Text style={styles.chairEmail}>{chair.email}</Text>
         </View>
-        <Ionicons name="chevron-forward" size={20} color={colors.secondary} />
+        <Ionicons name="chevron-forward" size={superAdminIcons.chevron} color={colors.secondary} />
       </View>
       <Text style={styles.chairDepartment}>{chair.department}</Text>
       <View style={styles.chairFooter}>
@@ -232,7 +225,13 @@ export default function SuperAdminDashboard() {
   }, []);
 
   useEffect(() => {
-    fetchDashboard(false);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (active) fetchDashboard(false);
+    });
+    return () => {
+      active = false;
+    };
   }, [fetchDashboard]);
 
   const handleRefresh = () => {
@@ -326,7 +325,7 @@ export default function SuperAdminDashboard() {
             onPress={closeChairForm}
             style={styles.backButton}
           >
-            <Ionicons name="chevron-back" size={20} color={colors.text} />
+            <Ionicons name="chevron-back" size={superAdminIcons.back} color={colors.text} />
           </Pressable>
           <View style={styles.editHeaderCopy}>
             <Text style={styles.editBrand}>ScanFusion</Text>
@@ -473,16 +472,12 @@ const styles = StyleSheet.create({
   },
   editBrand: {
     color: colors.text,
-    fontSize: 17,
-    fontWeight: '800',
-    lineHeight: 21,
+    ...superAdminType.brand,
   },
   editWorkspace: {
     color: colors.secondary,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.4,
-    marginTop: 2,
+    ...superAdminType.brandCaption,
+    marginTop: 1,
   },
   formWrapper: {
     flex: 1,
@@ -497,21 +492,16 @@ const styles = StyleSheet.create({
   },
   eyebrow: {
     color: colors.blue,
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.3,
+    ...superAdminType.eyebrow,
   },
   title: {
     color: colors.text,
-    fontSize: 32,
-    lineHeight: 38,
-    fontWeight: '800',
+    ...superAdminType.title,
     marginTop: 5,
   },
   date: {
     color: colors.secondary,
-    fontSize: 14,
-    lineHeight: 20,
+    ...superAdminType.subtitle,
     marginTop: 3,
   },
   welcomeCard: {
@@ -623,13 +613,11 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     color: colors.text,
-    fontSize: 17,
-    fontWeight: '800',
+    ...superAdminType.sectionTitle,
   },
   sectionSubtitle: {
     color: colors.secondary,
-    fontSize: 12,
-    lineHeight: 17,
+    ...superAdminType.sectionSubtitle,
     marginTop: 3,
   },
   sectionAction: {
@@ -667,8 +655,7 @@ const styles = StyleSheet.create({
   },
   chairName: {
     color: colors.text,
-    fontSize: 15,
-    fontWeight: '800',
+    ...superAdminType.cardTitle,
   },
   chairEmail: {
     color: colors.secondary,
