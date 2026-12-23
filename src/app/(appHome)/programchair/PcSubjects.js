@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -585,33 +585,36 @@ export default function PcSubjects() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      setListError('');
-      try {
-        const rows = await getAllPcSubjectsAPI();
-        if (active) setSubjects(rows);
-      } catch (error) {
-        if (active) setListError(getApiErrorMessage(error, 'Could not load subjects.'));
-      } finally {
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        setLoading(true);
+        setListError('');
+        try {
+          const rows = await getAllPcSubjectsAPI();
+          if (active) setSubjects(rows);
+        } catch (error) {
+          if (active) setListError(getApiErrorMessage(error, 'Could not load subjects.'));
+        } finally {
+          if (active) {
+            setLoading(false);
+            setRefreshing(false);
+          }
         }
-      }
-    })();
-    getPcInstructorsAPI()
-      .then((rows) => {
-        if (active) setInstructors(rows);
-      })
-      .catch(() => {
-        if (active) setInstructors([]);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+      })();
+      getPcInstructorsAPI()
+        .then((rows) => {
+          if (active) setInstructors(rows);
+        })
+        .catch(() => {
+          if (active) setInstructors([]);
+        });
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   useEffect(() => {
     const yearLevel = formValues.yearLevel;

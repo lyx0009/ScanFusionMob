@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -475,26 +475,29 @@ export default function PcArchive() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      setListError('');
-      try {
-        const rows = await getAllPcArchivedStudentsAPI();
-        if (active) setStudents(rows);
-      } catch (error) {
-        if (active) setListError(getApiErrorMessage(error, 'Could not load archived students.'));
-      } finally {
-        if (active) {
-          setLoading(false);
-          setRefreshing(false);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        setLoading(true);
+        setListError('');
+        try {
+          const rows = await getAllPcArchivedStudentsAPI();
+          if (active) setStudents(rows);
+        } catch (error) {
+          if (active) setListError(getApiErrorMessage(error, 'Could not load archived students.'));
+        } finally {
+          if (active) {
+            setLoading(false);
+            setRefreshing(false);
+          }
         }
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
+      })();
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   const matchesFilters = (student, activeFilters) => {
     const query = search.trim().toLowerCase();
