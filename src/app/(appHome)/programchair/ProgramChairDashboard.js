@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   ActivityIndicator,
@@ -145,6 +145,8 @@ export default function ProgramChairDashboard() {
   const [logoutVisible, setLogoutVisible] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
+  const mountedRef = useRef(true);
+
   const loadDashboard = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
       setRefreshing(true);
@@ -162,6 +164,8 @@ export default function ProgramChairDashboard() {
         getAllPcStudentsAPI().catch(() => null),
         getAllPcSubjectsAPI().catch(() => null),
       ]);
+
+      if (!mountedRef.current) return;
 
       const department =
         me?.department && typeof me.department === 'object' ? me.department : {};
@@ -190,72 +194,29 @@ export default function ProgramChairDashboard() {
         );
       }
     } catch (error) {
+      if (!mountedRef.current) return;
       const serverMessage =
         error?.response?.data?.message ||
         error?.message ||
         'Could not sync department metrics from the server.';
       setErrorMessage(serverMessage);
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (mountedRef.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const [me, settings] = await Promise.all([
-          getMeAPI().catch(() => null),
-          getSettingsAPI().catch(() => ({})),
-        ]);
-        const [students, subjects] = await Promise.all([
-          getAllPcStudentsAPI().catch(() => null),
-          getAllPcSubjectsAPI().catch(() => null),
-        ]);
-        if (!active) return;
-
-        const department =
-          me?.department && typeof me.department === 'object' ? me.department : {};
-        const departmentName =
-          department.department_name ??
-          department.name ??
-          me?.department_name ??
-          (typeof me?.department === 'string' ? me.department : null) ??
-          defaultSummary.departmentName;
-        const activeStudents = Array.isArray(students)
-          ? students.filter((student) => student.status === 'Active').length
-          : defaultSummary.activeStudents;
-        const subjectsCount = Array.isArray(subjects)
-          ? subjects.length
-          : defaultSummary.subjectsCount;
-
-        setSummary({
-          departmentName,
-          semesterLabel: formatTermLabel(settings?.defaultSemester, settings?.defaultSchoolYear),
-          activeStudents: String(activeStudents),
-          subjectsCount: String(subjectsCount),
-        });
-        if (students === null && subjects === null) {
-          setErrorMessage(
-            'Could not load department data. Pull down to refresh, or check your connection.',
-          );
-        }
-      } catch (error) {
-        if (!active) return;
-        setErrorMessage(
-          error?.response?.data?.message ||
-            error?.message ||
-            'Could not sync department metrics from the server.',
-        );
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      mountedRef.current = true;
+      loadDashboard(false);
+      return () => {
+        mountedRef.current = false;
+      };
+    }, [loadDashboard]),
+  );
 
   const handleSignOut = async () => {
     setLoggingOut(true);

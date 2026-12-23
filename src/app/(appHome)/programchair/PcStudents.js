@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -607,23 +607,29 @@ export default function PcStudents() {
     }
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      setListError('');
-      try {
-        const rows = await getAllPcStudentsAPI();
-        if (active) setStudents(rows);
-      } catch (error) {
-        if (active) setListError(getApiErrorMessage(error, 'Could not load students.'));
-      } finally {
-        if (active) setLoading(false);
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      (async () => {
+        setLoading(true);
+        setListError('');
+        try {
+          const rows = await getAllPcStudentsAPI();
+          if (active) setStudents(rows);
+        } catch (error) {
+          if (active) setListError(getApiErrorMessage(error, 'Could not load students.'));
+        } finally {
+          if (active) {
+            setLoading(false);
+            setRefreshing(false);
+          }
+        }
+      })();
+      return () => {
+        active = false;
+      };
+    }, []),
+  );
 
   useEffect(() => {
     const yearLevel = formValues.yearLevel;

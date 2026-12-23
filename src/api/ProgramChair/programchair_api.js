@@ -12,6 +12,12 @@ export function getApiErrorMessage(error, fallback = 'Something went wrong. Plea
     const first = Object.values(errors).flat().find(Boolean);
     if (first) return String(first);
   }
+  if (error?.code === 'ECONNABORTED' || /timeout/i.test(String(error?.message ?? ''))) {
+    return 'The server took too long to respond. Check your connection and try again.';
+  }
+  if (!error?.response && error?.message === 'Network Error') {
+    return 'Cannot reach the server. Check your connection and try again.';
+  }
   return data?.message || error?.message || fallback;
 }
 
@@ -30,14 +36,21 @@ export function toPagination(payload) {
   };
 }
 
+/** Hard stop so a misbehaving paginator can never loop forever. */
+const MAX_PAGES = 50;
+
 /** Fetch every page of a paginated resource. `path` is relative to the base URL (no leading /). */
 export async function getAllPages(path, params = {}) {
   const first = await axiosInstance.get(path, { params: { ...params, per_page: 100 } });
   const rows = [...toList(first.data)];
   const { last } = toPagination(first.data);
-  for (let page = 2; page <= last; page += 1) {
+  const lastPage = Number.isFinite(last) && last > 0 ? Math.min(last, MAX_PAGES) : 1;
+  for (let page = 2; page <= lastPage; page += 1) {
     const res = await axiosInstance.get(path, { params: { ...params, per_page: 100, page } });
-    rows.push(...toList(res.data));
+    const pageRows = toList(res.data);
+    // A backend that ignores the page param would keep returning the same rows.
+    if (pageRows.length === 0) break;
+    rows.push(...pageRows);
   }
   return rows;
 }
@@ -51,7 +64,23 @@ export const getMeAPI = async () => {
   return response.data?.user ?? response.data?.data ?? response.data;
 };
 
+/**
+ * Academic settings live behind the superadmin-only `/admin/settings` endpoint.
+ * Program chairs and instructors calling it just get a 403 on every screen load,
+ * so only fetch when the signed-in account can actually access it.
+ */
 export const getSettingsAPI = async () => {
+  const emptySettings = { defaultSchoolYear: '', defaultSemester: '', maxUnits: null };
+  let role = '';
+  try {
+    const me = await getMeAPI();
+    role = String(me?.role ?? '').toLowerCase();
+  } catch {
+    return emptySettings;
+  }
+  if (role !== 'superadmin' && role !== 'super_admin' && role !== 'admin') {
+    return emptySettings;
+  }
   const response = await axiosInstance.get('/admin/settings').catch(() => null);
   if (response?.data) {
     const payload = response.data?.data ?? response.data;
@@ -61,7 +90,7 @@ export const getSettingsAPI = async () => {
       maxUnits: payload?.max_units ?? null,
     };
   }
-  return { defaultSchoolYear: '', defaultSemester: '', maxUnits: null };
+  return emptySettings;
 };
 
 export function personName(person) {
